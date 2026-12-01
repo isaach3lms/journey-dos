@@ -236,10 +236,26 @@ def _month_start(day: date, back: int = 0) -> date:
     Whole months rather than multiples of thirty days. Thirty days back from
     the 1st of March is the 30th of January, and a window built that way
     compares February against most of January every single year.
+
+    `back` goes both ways. `trend_for` passes -1 for the exclusive end of the
+    month in progress, which in December asks for month 13.
+
+    The backward wrap was here from the start and the forward one was not, so
+    this raised `ValueError: month must be in 1..12` on every report between
+    the 1st and 31st of December and worked perfectly for the other eleven
+    months. It went live at midnight on 2026-12-01 and took the roster PDF
+    and the volunteer report down with it, having been latent since the
+    feature was written.
+
+    Nothing caught it because the tests that pin a date pinned one in a month
+    where it works, and the tests that do not pin one read the real clock,
+    which agreed with them until today.
     """
     year, month = day.year, day.month - back
     while month <= 0:
         year, month = year - 1, month + 12
+    while month > 12:
+        year, month = year + 1, month - 12
     return date(year, month, 1)
 
 

@@ -43,6 +43,7 @@ from dataclasses import dataclass
 
 from flask import current_app
 
+from app.extensions import db
 from app.mail import NotQueued, queue
 from app.push.queue import enqueue
 
@@ -147,17 +148,35 @@ def notify(
         return Delivered(emailed=emailed, pushed=0, suppressed=suppressed)
 
     try:
-        item = enqueue(
-            person=person,
-            category=category,
-            title=(push_title or subject)[:80],
-            body=push_body or _first_line(body_text),
-            url=url,
-            tag=tag,
-            # The email's key would collide with it, and the two channels
-            # queue separately: somebody can be emailed and not pushable.
-            dedupe_key=f"push:{dedupe_key}" if dedupe_key else None,
-        )
+        # The savepoint is what makes the `except` below mean anything.
+        #
+        # Without it this swallow was decoration. `enqueue` adds a row to the
+        # session and usually does not flush, so an invalid row does not raise
+        # here: it sits in the session and detonates at the next autoflush,
+        # which is a SELECT inside the *next* recipient's email queue() call.
+        # The exception then comes from the email path, nowhere near this
+        # handler, and takes the whole transaction down with it.
+        #
+        # That is not a hypothetical. On 2026-12-01 a church-wide email built
+        # a push tag twelve characters too long for its column. Every screen
+        # said "Something broke on our end" and not one of three hundred
+        # emails was sent, because of a notification nobody would have missed.
+        #
+        # A SAVEPOINT scopes the damage to the thing that caused it. A bad
+        # push row rolls back on its own and the email it was attached to
+        # carries on, which is what the comment below always claimed.
+        with db.session.begin_nested():
+            item = enqueue(
+                person=person,
+                category=category,
+                title=(push_title or subject)[:80],
+                body=push_body or _first_line(body_text),
+                url=url,
+                tag=tag,
+                # The email's key would collide with it, and the two channels
+                # queue separately: somebody can be emailed and not pushable.
+                dedupe_key=f"push:{dedupe_key}" if dedupe_key else None,
+            )
         pushed = 1 if item is not None else 0
     except Exception:  # noqa: BLE001
         # Best effort, and deliberately swallowed. The push machinery having

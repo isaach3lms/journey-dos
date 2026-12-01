@@ -32,6 +32,7 @@ a migration to let the last few rows finish.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -191,3 +192,52 @@ class PushQueueItem(TenantScoped, TimestampMixin, db.Model):
             .order_by(cls.created_at.desc(), cls.id.desc())
             .limit(limit)
         )
+
+
+# The width of the tag column, read off the column rather than written out
+# again. A second copy of the number is a second thing to forget: widen the
+# column and `collapse_tag` relaxes with it, in the same commit, or not at all.
+TAG_LIMIT = PushQueueItem.__table__.c.tag.type.length
+
+
+def collapse_tag(prefix: str, reference: str, limit: int = TAG_LIMIT) -> str:
+    """A collapse key that fits the column whatever the reference says.
+
+    **The bug this exists for.** A church-wide email built its tag out of the
+    subject line somebody typed. The subject was capped at 60 characters when
+    the reference was assembled, which looked careful, and nobody added that 60
+    to the audience, the colons and the timestamp sitting beside it. A 60
+    character subject made a 92 character tag, Postgres refused the insert, and
+    the whole send rolled back behind a "Something broke on our end" page. The
+    email never went out. The cap was real; the arithmetic it implied was
+    never done.
+
+    **Why not just truncate.** `f"{prefix}:{reference}"[:80]` is the obvious
+    one-liner and it is wrong here. The part that makes two sends distinct, the
+    timestamp, lives at the *end* of the reference, so truncation throws away
+    precisely the distinguishing part. Two different emails with long similar
+    subjects would land on the same tag, and a tag is what makes one
+    notification replace another: the second would silently eat the first on
+    every lock screen it reached.
+
+    So an over-long reference gets a digest instead. It is stable for the same
+    reference, different for any other, and short enough that it cannot be the
+    thing that fails.
+
+    A reference that already fits is passed through unchanged, which keeps the
+    readable tags readable for the overwhelming majority of sends and keeps
+    this from being a change to behaviour that was never broken.
+    """
+    plain = f"{prefix}:{reference}"
+    if len(plain) <= limit:
+        return plain
+
+    # Room for the prefix, a colon, and a digest wide enough that a collision
+    # is not a thing to think about.
+    digest = hashlib.sha256(reference.encode("utf-8")).hexdigest()[:24]
+    tagged = f"{prefix}:{digest}"
+    if len(tagged) <= limit:
+        return tagged
+
+    # Only reachable with an absurd prefix, and still better than a 500.
+    return tagged[:limit]

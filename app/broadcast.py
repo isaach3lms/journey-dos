@@ -42,6 +42,7 @@ from dataclasses import dataclass
 
 from app.extensions import db
 from app.models import Group, GroupMembership, Person, Team, TeamMembership
+from app.models.push_queue import collapse_tag
 from app.notify import notify
 from app.stages import STAGES
 
@@ -266,7 +267,7 @@ def send(
             push_title=subject,
             push_body=_push_body(body_text),
             url="/",
-            tag=f"broadcast:{reference}",
+            tag=collapse_tag("broadcast", reference),
             dedupe_key=f"broadcast:{reference}:person:{person.id}",
             # Email only when staff asked for email only. Blanking the push
             # text would not have done it: an empty notification is still a

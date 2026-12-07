@@ -1202,19 +1202,30 @@ PEOPLE = {
 STUCK = {
     "card_heading": "Needs a person, not an email",
     "card_intro": (
-        "These people stopped moving and nobody has spoken to them. The system "
-        "caught it before anyone noticed on a Sunday."
+        "These people stopped moving. The system caught it before anyone "
+        "noticed on a Sunday."
     ),
-    "card_empty": "Nobody is stuck. Everyone overdue has been contacted recently.",
+    "card_empty": "Nobody is stuck. Everyone is moving or has been spoken to.",
+    # The two stages flag for different reasons and a church that does not
+    # know which is which will go and log a call on a Visitor, watch nothing
+    # happen, and decide the screen is broken.
     "card_empty_hint": (
-        "A stage flag only fires when someone is past their stage's expected "
-        "time AND nobody has made contact in {window} days."
+        "A Visitor flags after 30 days, because a month without moving is "
+        "the problem whether or not somebody called. A Member flags after "
+        "30 days only if nobody has made contact in {window} days."
     ),
     "flag": "Stuck",
     "see_all": "See all",
 
     "banner_title": "Stuck in {stage}",
     "banner_never": "Visited, but nobody has ever logged contact.",
+    # On a Visitor, logging a call does not clear the flag and saying so up
+    # front is kinder than letting somebody find out by doing it. Moving
+    # them is what clears it, which is the point of the list.
+    "banner_visitor_hint": (
+        "Logging a conversation will not clear this. A Visitor stops being "
+        "stuck when they move to another stage."
+    ),
 
     "metric_stuck": "flagged as stuck",
     "metric_contacted": "people contacted in the last 7 days",

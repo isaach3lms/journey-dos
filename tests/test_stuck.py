@@ -20,7 +20,12 @@ from app.models import (
     User,
 )
 from app.models.base import utcnow
-from app.stages import CONTACT_WINDOW_DAYS, STAGE_BY_CODE, STAGES, TRANSITIONAL_STAGES
+from app.stages import (
+    CONTACT_WINDOW_DAYS,
+    FLAGGING_STAGES,
+    STAGE_BY_CODE,
+    STAGES,
+)
 from tests.conftest import JOURNEY_HOST, PASSWORD
 
 STAFF = "pastor@journeychurchsemo.com"
@@ -45,69 +50,203 @@ def add_person(db, slug, first, last, stage, days_in_stage, days_since_contact=N
 
 
 class TestWhatCountsAsStuck:
-    """Both conditions, and only on stages people should be moving out of."""
+    """Which conditions apply is a property of the stage.
 
-    def test_overdue_and_silent_is_stuck(self, db):
+    Reworked 2026-12-07. The rule used to be one AND for everybody: past the
+    stage's expected days, and no contact inside the window. That meant a
+    Visitor who had been a Visitor for two months dropped off the list the
+    moment anybody rang them, even though the call had not moved them, and it
+    meant no Member could ever be flagged at all.
+
+    Now each stage carries its own policy:
+
+      * Visitor flags on time alone, after 30 days.
+      * Member flags after 30 days and only while contact has lapsed.
+      * Volunteer, Disciple and Leader never flag.
+
+    The member half needs the silence condition or the list cannot empty: a
+    Member only stops being a Member by becoming a Volunteer, so time alone
+    would pin every non-serving member to the list forever. Journey has 54
+    people; a stage-only rule across all stages once flagged 39 of them.
+    """
+
+    def test_a_visitor_past_thirty_days_is_stuck(self, db):
         person = add_person(db, "journey", "Stuck", "Guest", "visitor", 60, None)
-        assert person.is_overdue_in_stage
-        assert person.is_out_of_contact
         assert person.is_stuck
 
-    def test_overdue_but_recently_contacted_is_not_stuck(self, db):
-        person = add_person(db, "journey", "Talked", "To", "visitor", 60, 2)
-        assert person.is_overdue_in_stage
+    def test_a_visitor_is_stuck_even_if_somebody_rang_them_yesterday(self, db):
+        """The change. A conversation that did not move them is not a reason
+        to stop looking at them, and under the old rule it was."""
+        person = add_person(db, "journey", "Talked", "To", "visitor", 60, 1)
         assert not person.is_out_of_contact
-        assert not person.is_stuck
+        assert person.is_stuck
 
-    def test_silent_but_not_overdue_is_not_stuck(self, db):
+    def test_a_new_visitor_is_not_stuck(self, db):
         person = add_person(db, "journey", "New", "Guest", "visitor", 5, None)
-        assert not person.is_overdue_in_stage
         assert person.is_out_of_contact
         assert not person.is_stuck
 
-    def test_a_long_standing_member_is_not_stuck(self, db):
-        """The bug that made the first version of this engine useless.
+    def test_a_member_nobody_has_spoken_to_is_stuck(self, db):
+        """The other half of the change. Members could not be flagged at
+        all before."""
+        person = add_person(db, "journey", "Quiet", "Member", "member", 400, None)
+        assert person.is_stuck
 
-        Run against Journey's real roster, an expectation on every stage
-        flagged 39 of 54 people, because a Member of three years read as
-        overdue. A Member of three years is exactly where the church wants
-        them. Only Visitor, Guest, and Attender can produce a stage flag.
-        """
-        person = add_person(db, "journey", "Faithful", "Member", "member", 1200, None)
-        assert not person.is_overdue_in_stage
+    def test_a_member_who_is_being_pastored_is_not_stuck(self, db):
+        """The protection that has to survive the rework. Sitting at Member
+        is where the church wants people, so time in stage alone is not a
+        problem and a logged conversation clears the flag."""
+        person = add_person(db, "journey", "Faithful", "Member", "member", 1200, 3)
+        assert person.is_overdue_in_stage
         assert not person.is_stuck
 
-    @pytest.mark.parametrize("code", [s.code for s in STAGES if not s.is_transitional])
-    def test_no_destination_stage_can_ever_flag(self, db, code):
+    def test_a_member_inside_thirty_days_is_not_stuck(self, db):
+        """Silence alone does not flag a Member. Somebody who joined three
+        weeks ago and has not had a call yet is not a failure."""
+        person = add_person(db, "journey", "Brand", "New", "member", 20, None)
+        assert person.is_out_of_contact
+        assert not person.is_stuck
+
+    @pytest.mark.parametrize(
+        "code", [s.code for s in STAGES if s.stuck_after is None])
+    def test_the_stages_past_member_never_flag(self, db, code):
+        """Somebody volunteering, in a group, or leading is not somebody
+        staff need to chase, however long they have been there and however
+        long since anybody logged a conversation."""
         person = add_person(db, "journey", "Long", "Timer", code, 5000, None)
         assert not person.is_stuck
 
-    @pytest.mark.parametrize("stage", TRANSITIONAL_STAGES)
-    def test_every_transitional_stage_can_flag(self, db, stage):
+    @pytest.mark.parametrize("stage", FLAGGING_STAGES)
+    def test_every_flagging_stage_can_flag(self, db, stage):
+        """Walks the policy rather than naming stages, so adding one to the
+        rail cannot leave it silently unexercised."""
         person = add_person(
             db, "journey", "T", stage.code.title(), stage.code,
-            stage.expected_days + 5, None,
+            stage.stuck_after + 5, None,
         )
         assert person.is_stuck
 
-    def test_the_boundary_is_strictly_past_the_expectation(self, db):
-        """Read off the stage rather than typed in, so retiring or retiming a
-        stage cannot leave this passing against a number nobody uses."""
-        days = STAGE_BY_CODE["visitor"].expected_days
-        exactly = add_person(db, "journey", "Exactly", "OnIt", "visitor", days, None)
+    @pytest.mark.parametrize("stage", FLAGGING_STAGES)
+    def test_the_boundary_is_strictly_past_the_threshold(self, db, stage):
+        """Read off the stage rather than typed in, so retiming a stage
+        cannot leave this passing against a number nobody uses."""
+        days = stage.stuck_after
+        exactly = add_person(
+            db, "journey", "Exactly", "OnIt", stage.code, days, None)
         assert not exactly.is_stuck
-        one_more = add_person(db, "journey", "One", "Over", "visitor", days + 1, None)
+        one_more = add_person(
+            db, "journey", "One", "Over", stage.code, days + 1, None)
         assert one_more.is_stuck
 
-    def test_the_contact_window_boundary(self, db):
+    def test_the_contact_window_boundary_applies_to_members(self, db):
         inside = add_person(
-            db, "journey", "Just", "Inside", "visitor", 60, CONTACT_WINDOW_DAYS
+            db, "journey", "Just", "Inside", "member", 400, CONTACT_WINDOW_DAYS
         )
         assert not inside.is_stuck
         outside = add_person(
-            db, "journey", "Just", "Outside", "visitor", 60, CONTACT_WINDOW_DAYS + 1
+            db, "journey", "Just", "Outside", "member", 400, CONTACT_WINDOW_DAYS + 1
         )
         assert outside.is_stuck
+
+    def test_the_contact_window_does_not_apply_to_visitors(self, db):
+        """The same two people, one stage down, both stuck. If this ever
+        starts matching the member case above, the silence condition has
+        leaked back out of its branch and across the whole clause."""
+        inside = add_person(
+            db, "journey", "Vis", "Inside", "visitor", 60, CONTACT_WINDOW_DAYS
+        )
+        outside = add_person(
+            db, "journey", "Vis", "Outside", "visitor", 60, CONTACT_WINDOW_DAYS + 1
+        )
+        assert inside.is_stuck
+        assert outside.is_stuck
+
+
+class TestThePolicyItself:
+    """The numbers, pinned.
+
+    Every other test here reads the threshold off the stage, which is right:
+    retiming a stage should extend those tests rather than break them. The
+    cost is that none of them notices if the number itself changes, so this
+    is the one place that names it. Changing these is a decision, not a
+    typo."""
+
+    def test_a_visitor_flags_after_thirty_days_on_time_alone(self):
+        visitor = STAGE_BY_CODE["visitor"]
+
+        assert visitor.stuck_after == 30
+        assert visitor.stuck_needs_silence is False
+
+    def test_a_member_flags_after_thirty_days_and_only_while_quiet(self):
+        member = STAGE_BY_CODE["member"]
+
+        assert member.stuck_after == 30
+        assert member.stuck_needs_silence is True
+
+    def test_nothing_past_member_flags_at_all(self):
+        for code in ("volunteer", "disciple", "leader"):
+            assert STAGE_BY_CODE[code].stuck_after is None, code
+
+
+class TestChildrenAreNeverStuck:
+    """A five year old is not somebody staff failed to follow up with.
+
+    Parents add their own children from the app, so without this every
+    family that signs up puts its kids on the follow-up list a few weeks
+    later. The SQL and the property both have to exclude them, or they
+    disagree and the dashboard count stops matching the list.
+    """
+
+    def test_the_property_says_no(self, db):
+        child = add_person(db, "journey", "Small", "Child", "visitor", 5000, None)
+        child.is_child = True
+        db.session.commit()
+
+        assert not child.is_stuck
+
+    def test_the_query_agrees(self, db):
+        child = add_person(db, "journey", "Small", "Child", "visitor", 5000, None)
+        child.is_child = True
+        db.session.commit()
+
+        listed = {p.id for p in db.session.scalars(Person.stuck(child.church_id))}
+
+        assert child.id not in listed
+
+    def test_a_child_on_a_member_record_is_also_excluded(self, db):
+        """Children inherit their family's stage, so they turn up on Member
+        rows too, and Member is newly able to flag."""
+        child = add_person(db, "journey", "Small", "Child", "member", 5000, None)
+        child.is_child = True
+        db.session.commit()
+
+        assert not child.is_stuck
+
+
+class TestWhyTheyAreListed:
+    """The reason has to name the condition that actually flagged them."""
+
+    def test_a_visitor_reason_does_not_mention_contact(self, db):
+        """Quoting contact history at a pastor reads as the reason they are
+        listed, and sends somebody to log a call that will not clear it."""
+        person = add_person(db, "journey", "Vis", "Itor", "visitor", 60, 1)
+
+        assert person.stuck_reason == "60 days as a Visitor"
+
+    def test_a_member_reason_names_the_silence(self, db):
+        person = add_person(db, "journey", "Mem", "Ber", "member", 400, 30)
+
+        assert person.stuck_reason == "400 days as a Member, no contact in 30 days"
+
+    def test_a_member_never_contacted_says_so(self, db):
+        person = add_person(db, "journey", "Mem", "Ber", "member", 400, None)
+
+        assert person.stuck_reason == "400 days as a Member, never contacted"
+
+    def test_somebody_who_is_not_stuck_has_no_reason(self, db):
+        person = add_person(db, "journey", "Fine", "Member", "member", 400, 2)
+
+        assert person.stuck_reason is None
 
 
 class TestTheQueryMatchesTheProperty:
@@ -163,10 +302,16 @@ class TestTheQueryMatchesTheProperty:
 
 
 class TestLoggingContactClearsTheFlag:
-    """The demo's promise: log the call, watch the flag clear."""
+    """Log the call, watch the flag clear. On the stages where that is true.
+
+    It is true on Member, where silence is what flagged them. It is not true
+    on Visitor any more, and `test_it_does_not_clear_a_visitor` below is the
+    other half of this class: a Visitor leaves the list by moving, not by
+    being rung.
+    """
 
     def test_end_to_end(self, db, staff):
-        person = add_person(db, "journey", "Marcus", "Webb", "visitor", 60, None)
+        person = add_person(db, "journey", "Marcus", "Webb", "member", 400, None)
         assert person.is_stuck
 
         staff.post(
@@ -178,9 +323,38 @@ class TestLoggingContactClearsTheFlag:
         assert not person.is_stuck
         assert person.days_since_contact == 0
 
+    def test_it_does_not_clear_a_visitor(self, db, staff):
+        """The consequence of dropping the contact condition on Visitor, kept
+        here deliberately rather than discovered on a Sunday. Somebody who
+        has been a Visitor for two months is still stuck after the call,
+        because the call did not move them."""
+        person = add_person(db, "journey", "Marcus", "Webb", "visitor", 60, None)
+
+        staff.post(
+            f"/people/{person.id}/contact/",
+            data={"method": "call", "summary": "Called after service."},
+            headers={"Host": JOURNEY_HOST},
+        )
+        db.session.refresh(person)
+
+        assert person.days_since_contact == 0
+        assert person.is_stuck
+
+    def test_moving_a_visitor_on_clears_it(self, db, staff):
+        """What does clear a Visitor, and therefore what the list is asking
+        staff to do."""
+        person = add_person(db, "journey", "Marcus", "Webb", "visitor", 60, None)
+        assert person.is_stuck
+
+        person.stage = "member"
+        person.stage_since = utcnow()
+        db.session.commit()
+
+        assert not person.is_stuck
+
     def test_a_note_does_not_clear_the_flag(self, db, staff):
         """Writing that someone should be called is not calling them."""
-        person = add_person(db, "journey", "Marcus", "Webb", "visitor", 60, None)
+        person = add_person(db, "journey", "Marcus", "Webb", "member", 400, None)
         staff.post(
             f"/people/{person.id}/note/",
             data={"body": "Should call Marcus this week."},
@@ -491,7 +665,10 @@ class TestDashboard:
         assert b"Needs a person" in r.data
 
     def test_the_card_says_so_when_nobody_is_stuck(self, db, staff):
-        add_person(db, "journey", "Fine", "Person", "visitor", 60, 2)
+        """A recently contacted Visitor used to be the empty case and is now
+        stuck, because a call that does not move somebody is not a reason to
+        stop looking at them. A pastored Member is the empty case now."""
+        add_person(db, "journey", "Fine", "Person", "member", 400, 2)
         r = staff.get("/", headers={"Host": JOURNEY_HOST})
         assert b"Nobody is stuck" in r.data
 
@@ -525,13 +702,13 @@ class TestTheBoundaryIsTheSameInBothPlaces:
         """Swept per transitional stage rather than for one named stage.
 
         This read STAGE_BY_CODE["attender"] until that stage was retired.
-        Naming a stage was the mistake: the test is about any stage with an
-        expectation on it, and parametrising on TRANSITIONAL_STAGES means the
-        next stage change extends the sweep instead of breaking it.
+        Naming a stage was the mistake: the test is about any stage that can
+        flag, and walking FLAGGING_STAGES means the next stage change extends
+        the sweep instead of breaking it.
         """
-        assert TRANSITIONAL_STAGES, "nothing transitional left to sweep"
-        for stage in TRANSITIONAL_STAGES:
-            limit = stage.expected_days
+        assert FLAGGING_STAGES, "nothing left that can flag"
+        for stage in FLAGGING_STAGES:
+            limit = stage.stuck_after
             for hours in range(limit * 24 - 6, limit * 24 + 54, 3):
                 person = add_person(
                     db, "journey", f"H{stage.code}{hours}", "Boundary",
@@ -555,10 +732,17 @@ class TestTheBoundaryIsTheSameInBothPlaces:
         Fixed for stage_since first, and this swept it up: Sam Hartley in the
         real roster sat exactly 21 days past contact, where the SQL said stuck
         and the property said fine.
+
+        Swept on a stage that needs silence, because that is now the only
+        place the contact window can decide anything. On Visitor it is not
+        consulted at all, which `TestWhatCountsAsStuck` covers directly.
         """
+        silent_stages = [s for s in FLAGGING_STAGES if s.stuck_needs_silence]
+        assert silent_stages, "no stage consults the contact window any more"
+        code = silent_stages[0].code
         for hours in range(CONTACT_WINDOW_DAYS * 24 - 6, CONTACT_WINDOW_DAYS * 24 + 54, 3):
             person = add_person(
-                db, "journey", f"C{hours}", "Window", TRANSITIONAL_STAGES[0].code,
+                db, "journey", f"C{hours}", "Window", code,
                 300, None
             )
             person.last_contact_at = utcnow() - timedelta(hours=hours)
@@ -575,10 +759,11 @@ class TestTheBoundaryIsTheSameInBothPlaces:
 
     def test_a_flagged_person_always_has_a_reason(self, db):
         """The card rendered "None" for anyone caught in the gap."""
-        limit = TRANSITIONAL_STAGES[0].expected_days
+        stage = FLAGGING_STAGES[0]
+        limit = stage.stuck_after
         for hours in (limit * 24, limit * 24 + 1, limit * 24 + 25):
             person = add_person(
-                db, "journey", f"R{hours}", "Reason", TRANSITIONAL_STAGES[0].code,
+                db, "journey", f"R{hours}", "Reason", stage.code,
                 0, None
             )
             person.stage_since = utcnow() - timedelta(hours=hours)

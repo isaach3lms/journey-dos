@@ -39,8 +39,8 @@ from app.models.base import TenantScoped, TimestampMixin, UTCDateTime, utcnow
 from app.stages import (
     CONTACT_WINDOW_DAYS,
     FIRST_STAGE,
+    STAGE_BY_CODE,
     STAGE_CODES,
-    expected_days,
     stage_label,
     stage_order,
 )
@@ -648,12 +648,13 @@ class Person(TenantScoped, TimestampMixin, db.Model):
 
     @property
     def is_overdue_in_stage(self) -> bool:
-        """Been at a transitional stage longer than that stage expects.
+        """Been in this stage longer than the stage allows before a look.
 
-        Always False on a destination stage, which has no expectation to be
-        overdue against.
+        Always False on a stage with no `stuck_after`, which is every stage
+        past Member: somebody who is volunteering, in a group, or leading is
+        not somewhere staff need to chase.
         """
-        limit = expected_days(self.stage)
+        limit = STAGE_BY_CODE[self.stage].stuck_after if self.stage in STAGE_BY_CODE else None
         return limit is not None and self.days_in_stage > limit
 
     @property
@@ -664,27 +665,62 @@ class Person(TenantScoped, TimestampMixin, db.Model):
 
     @property
     def is_stuck(self) -> bool:  # noqa: D401 - see _stuck_clause for the SQL twin
-        """Both conditions, not either.
+        """Time in stage always, and silence only where the stage says so.
 
-        Time in a stage alone is not a problem: a Member who has been a Member
-        for three years is exactly where they should be. Silence alone is not a
-        problem either, on its own. The two together are what a pastor would
-        actually want to look at. Never a child: see `_stuck_clause`, whose
-        SQL this property has to agree with exactly.
+        Which conditions apply is a property of the stage, not of this
+        method. See `Stage.stuck_needs_silence`:
+
+          * Visitor flags on time alone. Somebody who has been a Visitor for
+            two months is stuck whether or not a volunteer rang them last
+            week, because the call did not move them.
+          * Member flags on time and silence together. Sitting at Member is
+            where the church wants people, so the thing worth surfacing is
+            the relationship going quiet. Logging a real conversation clears
+            it until it goes quiet again.
+
+        Never a child: see `_stuck_clause`, whose SQL this has to agree with
+        exactly.
         """
-        return (
-            not self.is_child
-            and self.is_overdue_in_stage
-            and self.is_out_of_contact
-        )
+        if self.is_child:
+            return False
+
+        stage = STAGE_BY_CODE.get(self.stage)
+        if stage is None or stage.stuck_after is None:
+            return False
+        if self.days_in_stage <= stage.stuck_after:
+            return False
+
+        return self.is_out_of_contact if stage.stuck_needs_silence else True
+
+    @property
+    def stage_needs_silence_to_flag(self) -> bool:
+        """Whether this person's stage requires silence as well as time.
+
+        Read by the detail banner to decide whether logging a conversation
+        is a way out of the flag. False on Visitor, where it is not.
+        """
+        stage = STAGE_BY_CODE.get(self.stage)
+        return bool(stage and stage.stuck_needs_silence)
 
     @property
     def stuck_reason(self) -> str | None:
+        """Why this person is on the list, in the terms that flagged them.
+
+        A Visitor is flagged on time alone, so quoting their contact history
+        at a pastor reads as the reason they are listed when it is not, and
+        sends somebody to log a call that will not clear the flag.
+        """
         if not self.is_stuck:
             return None
+
+        in_stage = f"{self.days_in_stage} days as a {self.stage_label}"
+        stage = STAGE_BY_CODE.get(self.stage)
+        if not (stage and stage.stuck_needs_silence):
+            return in_stage
+
         days = self.days_since_contact
         contact = "never contacted" if days is None else f"no contact in {days} days"
-        return f"{self.days_in_stage} days as a {self.stage_label}, {contact}"
+        return f"{in_stage}, {contact}"
 
     @classmethod
     def _stuck_clause(cls, now=None):
@@ -695,37 +731,45 @@ class Person(TenantScoped, TimestampMixin, db.Model):
         """
         from datetime import timedelta
 
-        from app.stages import TRANSITIONAL_STAGES
+        from app.stages import FLAGGING_STAGES
 
         now = now or utcnow()
         # `+ 1` and `<=`, matching `days_since_contact > CONTACT_WINDOW_DAYS`
-        # exactly. See the note on the overdue clause below: truncated whole
+        # exactly. See the note on the stage clause below: truncated whole
         # days and exact timestamps disagree for one day unless both sides
         # count the same way.
         contact_cutoff = now - timedelta(days=CONTACT_WINDOW_DAYS + 1)
-
-        # Only transitional stages. A Member of three years is not stuck.
-        overdue = db.or_(
-            *[
-                db.and_(
-                    cls.stage == stage.code,
-                    # `+ 1` and `<=` so this matches `days_in_stage > limit`
-                    # exactly. Whole days elapsed >= limit + 1 is the same
-                    # condition the Python property tests.
-                    cls.stage_since <= now - timedelta(days=stage.expected_days + 1),
-                )
-                for stage in TRANSITIONAL_STAGES
-            ]
-        )
         silent = db.or_(
             cls.last_contact_at.is_(None),
             cls.last_contact_at <= contact_cutoff,
         )
+
+        # One branch per stage that can flag, each carrying its own
+        # conditions, because the conditions differ by stage: Visitor flags
+        # on time alone, Member on time and silence together.
+        #
+        # Silence sits inside the branch rather than being ANDed across the
+        # whole clause, which is what it used to be. Pulled outside, a
+        # recently contacted Visitor would drop off the list, and a Visitor
+        # is stuck because the contact did not move them.
+        branches = []
+        for stage in FLAGGING_STAGES:
+            conditions = [
+                cls.stage == stage.code,
+                # `+ 1` and `<=` so this matches `days_in_stage > limit`
+                # exactly. Whole days elapsed >= limit + 1 is the same
+                # condition the Python property tests.
+                cls.stage_since <= now - timedelta(days=stage.stuck_after + 1),
+            ]
+            if stage.stuck_needs_silence:
+                conditions.append(silent)
+            branches.append(db.and_(*conditions))
+
         # Children are never "stuck". A five year old is not somebody staff
         # failed to follow up with, and parents now add their own children
         # from the app, so without this every family that signs up would put
         # its kids on the follow-up list a few weeks later.
-        return db.and_(overdue, silent, cls.is_child.is_(False))
+        return db.and_(db.or_(*branches), cls.is_child.is_(False))
 
     @classmethod
     def stuck(cls, church_id: int, limit: int | None = None):

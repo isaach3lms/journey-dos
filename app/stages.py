@@ -45,9 +45,32 @@ class Stage:
     # of them transitional again.
     is_transitional: bool
 
-    # How long someone can sit in a transitional stage before it is worth a
-    # look. Meaningless, and therefore None, on a stage people arrive at.
-    expected_days: int | None
+    # When this stage puts somebody on the stuck list, and what else has to
+    # be true for it to fire. None means this stage never flags anybody.
+    #
+    # Separate from `is_transitional` on purpose, and that separation is the
+    # point of this pair. Transitional answers "should people be moving out
+    # of here", which the dashboard uses to split the rail into a funnel and
+    # its destinations. Stuck answers "should staff look at this person this
+    # week". Member is a destination and can still be worth a look, and
+    # folding the two together would mean either flagging no members or
+    # breaking the dashboard's member count.
+    stuck_after: int | None = None
+
+    # Whether silence is also required. On a stage people should be leaving,
+    # time alone is the problem and a recent conversation does not fix it: a
+    # Visitor of two months is stuck whether or not somebody rang them last
+    # week. On a destination it is the other way round. Sitting at Member is
+    # normal, so the flag is about the relationship going quiet, and a logged
+    # conversation clears it until it goes quiet again.
+    #
+    # Without this, flagging members on time alone puts every member who does
+    # not serve on the list permanently, because a Member only stops being a
+    # Member by becoming a Volunteer. A list that cannot empty stops being
+    # read. Journey has 54 people on its roster; a stage-only rule across all
+    # stages flagged 39 of them, which is the failure this field prevents
+    # from coming back by another door.
+    stuck_needs_silence: bool = False
 
 
 # Attender was here, between Visitor and Member, and is gone for the same
@@ -65,21 +88,21 @@ STAGES: tuple[Stage, ...] = (
     # Transitional. People should be moving out of this one.
     Stage("visitor", "Visitor", 0,
           "Has been here once, or a few times. Not committed yet.",
-          is_transitional=True, expected_days=21),
+          is_transitional=True, stuck_after=30),
 
     # Destinations. Staying here for years is the point, not a problem.
     Stage("member", "Member", 1,
           "Has committed to this church publicly.",
-          is_transitional=False, expected_days=None),
+          is_transitional=False, stuck_after=30, stuck_needs_silence=True),
     Stage("volunteer", "Volunteer", 2,
           "Serving on a team.",
-          is_transitional=False, expected_days=None),
+          is_transitional=False),
     Stage("disciple", "Disciple", 3,
           "In a group and growing on purpose.",
-          is_transitional=False, expected_days=None),
+          is_transitional=False),
     Stage("leader", "Leader", 4,
           "Leading others. Reproducing what they were given.",
-          is_transitional=False, expected_days=None),
+          is_transitional=False),
 )
 
 # Children are on nobody's discipleship rail. They are counted on their own,
@@ -98,6 +121,12 @@ YOUTH = "youth"
 AGE_FILTERS = (KIDS, YOUTH)
 
 TRANSITIONAL_STAGES: tuple[Stage, ...] = tuple(s for s in STAGES if s.is_transitional)
+
+# The stages that can put somebody on the stuck list at all, so callers walk
+# a named thing rather than re-deriving the filter and drifting from it.
+FLAGGING_STAGES: tuple[Stage, ...] = tuple(
+    s for s in STAGES if s.stuck_after is not None
+)
 
 STAGE_CODES: tuple[str, ...] = tuple(stage.code for stage in STAGES)
 STAGE_BY_CODE: dict[str, Stage] = {stage.code: stage for stage in STAGES}
@@ -142,9 +171,10 @@ def is_forward(from_code: str, to_code: str) -> bool:
 # ---------------------------------------------------------------------------
 
 # How long a church can go without talking to someone before that itself is
-# the problem, regardless of stage. Separate from `expected_days` on purpose:
-# a Member who has been a Member for two years is not stuck, but a Member
-# nobody has spoken to since March might be.
+# the problem. Separate from `stuck_after` on purpose, and the two are
+# combined per stage by `stuck_needs_silence`: a Member who has been a Member
+# for two years is not stuck for that, but a Member nobody has spoken to
+# since March is.
 CONTACT_WINDOW_DAYS = 21
 
 # The step that usually comes next, by stage. A recommendation, not a rule:
@@ -163,6 +193,13 @@ def recommended_next_step(stage_code: str) -> str | None:
     return NEXT_STEP_BY_STAGE.get(stage_code)
 
 
-def expected_days(stage_code: str) -> int | None:
+def stuck_after(stage_code: str) -> int | None:
+    """Days in this stage before it can flag, or None if it never does."""
     stage = STAGE_BY_CODE.get(stage_code)
-    return stage.expected_days if stage else None
+    return stage.stuck_after if stage else None
+
+
+def stuck_needs_silence(stage_code: str) -> bool:
+    """Whether this stage also requires the contact window to have lapsed."""
+    stage = STAGE_BY_CODE.get(stage_code)
+    return bool(stage and stage.stuck_needs_silence)

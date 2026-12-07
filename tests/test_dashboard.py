@@ -82,32 +82,56 @@ class TestPage:
 
 class TestNumbers:
     def test_stuck_counted_per_stage(self, db):
-        """Counted per stage, and only transitional stages can appear.
+        """Counted per stage, and only stages that can flag may appear.
 
         This used to assert {"visitor": 2, "attender": 1}, which read as a
-        test about two stages and was really a test about one rule: a stage
-        with an expectation on it can hold stuck people and a destination
-        cannot. Attender was retired, so the rule is asserted directly rather
-        than through whichever stages happen to exist.
+        test about two stages and was really a test about one rule. The rule
+        has been asserted directly ever since, and on 2026-12-07 the rule
+        itself changed: it was "transitional stages can hold stuck people and
+        destinations cannot", and it is now "whichever stages carry a
+        `stuck_after` can". Member is a destination that flags.
+
+        What this protects has not changed. A stage that cannot flag turning
+        up in these counts is the bug that once put 39 of Journey's 54 people
+        on the list.
         """
-        from app.stages import STAGES, TRANSITIONAL_STAGES
+        from app.stages import FLAGGING_STAGES, STAGES
 
         old = utcnow() - timedelta(days=200)
         for stage in STAGES:
             person(db, stage.code, stage_since=old, last_contact_at=old)
-        person(db, TRANSITIONAL_STAGES[0].code, stage_since=old, last_contact_at=old)
+        person(db, FLAGGING_STAGES[0].code, stage_since=old, last_contact_at=old)
         db.session.commit()
 
         counts = dashboard.stuck_by_stage(journey(db).id)
 
-        # Every transitional stage, and nothing else. A destination stage
-        # appearing here is the bug that flagged 39 of Journey's 54 people.
-        transitional = {s.code for s in TRANSITIONAL_STAGES}
-        assert set(counts) == transitional
-        # Two were seeded on the first transitional stage, one on each other.
-        assert counts[TRANSITIONAL_STAGES[0].code] == 2
-        for stage in TRANSITIONAL_STAGES[1:]:
+        # Every stage that can flag, and nothing else.
+        flagging = {s.code for s in FLAGGING_STAGES}
+        assert set(counts) == flagging
+        # Two were seeded on the first flagging stage, one on each other.
+        assert counts[FLAGGING_STAGES[0].code] == 2
+        for stage in FLAGGING_STAGES[1:]:
             assert counts[stage.code] == 1
+
+    def test_a_stage_that_cannot_flag_never_appears(self, db):
+        """The half of the rule above that no longer follows from the other.
+
+        Every person here is 200 days into their stage and 200 days without
+        contact, which is as flagged as a row can look. The three stages past
+        Member still have to be absent.
+        """
+        from app.stages import STAGES
+
+        old = utcnow() - timedelta(days=200)
+        for stage in STAGES:
+            person(db, stage.code, stage_since=old, last_contact_at=old)
+        db.session.commit()
+
+        counts = dashboard.stuck_by_stage(journey(db).id)
+
+        for stage in STAGES:
+            if stage.stuck_after is None:
+                assert stage.code not in counts, stage.code
 
     def test_attendance_uses_headcounts_and_compares_to_four_weeks(self, db):
         c = journey(db)

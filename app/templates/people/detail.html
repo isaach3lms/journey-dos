@@ -13,6 +13,12 @@
   <div class="alert error stuckbanner" role="status">
     <strong>{{ stuck.banner_title.format(stage=person.stage_label) }}</strong><br>
     {{ person.stuck_reason }}
+    {# On a stage that flags on time alone, the contact form sitting further
+       down this page is not the way out, and somebody will try it first
+       unless this says otherwise. #}
+    {% if not person.stage_needs_silence_to_flag %}
+      <br><span class="small">{{ stuck.banner_visitor_hint }}</span>
+    {% endif %}
   </div>
 {% endif %}
 

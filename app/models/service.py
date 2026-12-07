@@ -887,7 +887,37 @@ class Service(TenantScoped, TimestampMixin, db.Model):
         )
 
     def next_track_position(self) -> int:
-        return max((track.position for track in self.tracks), default=0) + 1
+        """One past the highest position on this service.
+
+        Asks the database as well as the loaded collection, and the database
+        part is the whole point. `add_track` builds a row with
+        `service_id=...` and flushes it rather than appending it to
+        `self.tracks`, so the relationship stays exactly as it was. Two calls
+        inside one request then read the same stale list, hand back the same
+        number, and the second insert dies on the (service_id, position)
+        unique index.
+
+        That is not hypothetical. Cloning a service with three tracks was a
+        500 for every church that had one: the copy starts with its main
+        track, `copy_plan` adds the other two, and the second one collided.
+        One extra track was fine, which is why every test and every
+        single-track church missed it.
+
+        A row added to the session and not yet flushed is covered too, with
+        no extra work here: autoflush is on, so issuing this query flushes it
+        first and the max sees it. An earlier version of this fix also took
+        the max of `self.tracks` to cover that case. Nothing could reach it,
+        which is how it was noticed, and dead code in a method that just
+        caused an outage is not the thing to leave behind.
+        """
+        if self.id is None:
+            return max((t.position or 0 for t in self.tracks), default=0) + 1
+
+        highest = db.session.scalar(
+            db.select(db.func.max(ServiceTrack.position))
+            .where(ServiceTrack.service_id == self.id)
+        )
+        return (highest or 0) + 1
 
     @property
     def is_published(self) -> bool:
@@ -1367,12 +1397,23 @@ class ServiceNeed(TenantScoped, TimestampMixin, db.Model):
         return f"<ServiceNeed {self.position_name!r} wanted={self.wanted}>"
 
 
-def add_track(service, service_type=None, name: str | None = None) -> "ServiceTrack":
+def add_track(service, service_type=None, name: str | None = None,
+              fill: bool = True) -> "ServiceTrack":
     """Put one strand on a Sunday, preloaded from its type. Caller commits.
 
     A copy, never a reference, for the same reason the old service-level build
     was: editing this week cannot rewrite the template, and editing the
     template cannot rewrite a Sunday that already went out.
+
+    `fill=False` keeps the link to the type and skips loading the type's usual
+    plan and staffing onto the new strand. `copy_plan` wants that: when it is
+    copying one Sunday onto another, the source is the thing being copied and
+    the type is not involved. Filling first did two wrong things. The items it
+    created were deleted a moment later, which was only waste, and the needs
+    it created were not, because `copy_plan` copies the source's needs only
+    onto a strand that has none. A Sunday that wanted four vocalists cloned
+    into a Sunday wanting one, the type's default, under a form that promises
+    to copy "the roles this service needs".
     """
     track = ServiceTrack(
         church_id=service.church_id,
@@ -1384,7 +1425,7 @@ def add_track(service, service_type=None, name: str | None = None) -> "ServiceTr
     db.session.add(track)
     db.session.flush()
 
-    if service_type is not None:
+    if fill and service_type is not None:
         _fill_from_type(track, service_type)
         db.session.flush()
     return track
@@ -1490,7 +1531,9 @@ def copy_plan(source: Service, target: Service) -> int:
         target_track = target.track_named(source_track.name)
         if target_track is None:
             target_track = add_track(
-                target, source_track.service_type, name=source_track.name
+                target, source_track.service_type, name=source_track.name,
+                # The source is the template here. See `add_track`.
+                fill=False,
             )
 
         for item in list(target_track.items):

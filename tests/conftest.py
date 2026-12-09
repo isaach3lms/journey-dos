@@ -143,3 +143,58 @@ def leader(client, sign_in):
 def member(client, sign_in):
     sign_in("member@journeychurchsemo.com")
     return client
+
+
+# The policy the engine ran under until 2026-12-09, kept here so the engine
+# stays exercised while the live feature is switched off.
+WAS_LIVE = {
+    "visitor": {"stuck_after": 30, "stuck_needs_silence": False},
+    "member": {"stuck_after": 30, "stuck_needs_silence": True},
+}
+
+
+@pytest.fixture
+def stuck_on(monkeypatch):
+    """Run the engine against a policy, whatever the live one says.
+
+    The stuck list was switched off on 2026-12-09 while a better way of
+    spotting who needs attention is designed. Every test below would have
+    become vacuous or been deleted, and the engine is the expensive part: the
+    boundary arithmetic and the sweep that keeps the SQL and the Python
+    property agreeing have each cost a day already.
+
+    So the engine tests now supply their own policy and keep proving it
+    works. `TestTheFeatureIsSwitchedOff` in test_stuck.py is the one place
+    that asserts what the live policy currently is. When the replacement
+    lands, this fixture is what it should be built against.
+
+    Lives in conftest rather than in test_stuck.py because test_dashboard.py
+    needs the same policy, and two copies of a patch list that has to name
+    every module holding a stale `stuck_enabled` is how one of them gets
+    missed.
+    """
+    import dataclasses
+    from types import SimpleNamespace
+
+    from app import stages as stages_module
+    from app.blueprints import people as people_module
+    from app.blueprints import shell as shell_module
+    from app.models import person as person_module
+
+    patched = {
+        code: dataclasses.replace(stage, **WAS_LIVE.get(code, {}))
+        for code, stage in stages_module.STAGE_BY_CODE.items()
+    }
+    flagging = tuple(s for s in patched.values() if s.stuck_after is not None)
+
+    monkeypatch.setattr(stages_module, "STAGE_BY_CODE", patched)
+    monkeypatch.setattr(person_module, "STAGE_BY_CODE", patched)
+    monkeypatch.setattr(stages_module, "FLAGGING_STAGES", flagging)
+    monkeypatch.setattr(stages_module, "stuck_enabled", True)
+    # Both blueprints did `from app.stages import stuck_enabled`, so they hold
+    # their own copy of the flag and the module patch above does not reach
+    # them. Missing these two is how the screens would go on 404ing while the
+    # engine tests passed.
+    monkeypatch.setattr(people_module, "stuck_enabled", True)
+    monkeypatch.setattr(shell_module, "stuck_enabled", True)
+    return SimpleNamespace(by_code=patched, flagging=flagging)

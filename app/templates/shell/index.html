@@ -78,7 +78,12 @@
     </a>
   </div>
   <div class="railfoot">
-    <span><b>{{ stuck_count }}</b> {{ dash.footer_stuck }}</span>
+    {# Switched off 2026-12-09. A permanent "0 people flagged as stuck too
+       long" reads as a live count of a healthy church rather than a feature
+       that is not running, and staff would stop trusting the other two. #}
+    {% if stuck_enabled %}
+      <span><b>{{ stuck_count }}</b> {{ dash.footer_stuck }}</span>
+    {% endif %}
     <span><b>{{ steps_7d }}</b> {{ dash.footer_steps }}</span>
     <span><b>{{ unowned_count }}</b> {{ dash.footer_unowned }}</span>
   </div>
@@ -170,7 +175,10 @@
 <div class="dashpair">
   <section class="card">
     <div class="hd">
-      <h2>{{ stuck_content.card_heading }}</h2>
+      <h2>
+        {%- if stuck_enabled %}{{ stuck_content.card_heading }}
+        {%- else %}{{ dash.support_heading }}{% endif -%}
+      </h2>
       <div class="spacer"></div>
       {% if stuck_count %}<span class="pill pending plain">{{ stuck_count }} flagged</span>{% endif %}
     </div>
@@ -178,7 +186,10 @@
       {# Above the flags: a rule noticing somebody is quiet is not the same
          as somebody asking for help. #}
       {% if support_open %}
-        <h3 class="asksub">{{ dash.support_heading }}</h3>
+        {# The subheading separates two sections. With stuck switched off
+           there is only one, and the card's own heading already says this,
+           so it would print "Asked for a pastor" twice. #}
+        {% if stuck_enabled %}<h3 class="asksub">{{ dash.support_heading }}</h3>{% endif %}
         <p class="muted small">{{ dash.support_intro }}</p>
         <ul class="flaglist asks">
           {% for ask in support_open %}
@@ -230,9 +241,13 @@
         {% if stuck_count > flagged|length %}
           <a class="ghost" href="{{ url_for('people.stuck_list') }}">{{ stuck_content.see_all }} ({{ stuck_count }})</a>
         {% endif %}
-      {% elif not support_open %}
+      {% elif stuck_enabled and not support_open %}
         <p>{{ stuck_content.card_empty }}</p>
         <p class="muted small">{{ stuck_content.card_empty_hint.format(window=contact_window) }}</p>
+      {% elif not support_open %}
+        {# Stuck is switched off, so this card is only about people who
+           asked for help, and there are none this week. #}
+        <p>{{ dash.support_empty }}</p>
       {% endif %}
 
       {# Always reachable. A quiet week is exactly when somebody goes looking

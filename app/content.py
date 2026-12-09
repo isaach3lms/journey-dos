@@ -254,6 +254,10 @@ DASHBOARD = {
     "support_waiting_one": "Waiting 1 day",
     "support_waiting": "Waiting {days} days",
     "support_see_all": "All open requests",
+    # Shown when nobody has asked for a pastor and the stuck list is switched
+    # off, so this card has nothing else to fall back on. See `stuck_enabled`
+    # in app/stages.py.
+    "support_empty": "Nobody has asked for a pastor this week.",
     "support_previous": "Previous requests",
 
     "footer_stuck": "people flagged as stuck too long",

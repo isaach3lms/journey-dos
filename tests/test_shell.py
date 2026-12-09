@@ -80,7 +80,11 @@ class TestTheDashboardIsForAPastor:
         body = staff.get(
             "/", headers={"Host": "journey.dos.test"}
         ).get_data(as_text=True)
-        assert "Needs a person, not an email" in body
+        # The stuck card's heading until 2026-12-09, when the stuck list was
+        # switched off and the card it shared became a support card. The
+        # absence is asserted in test_dashboard.py, which is where turning
+        # the feature back on will tell somebody to put this string back.
+        assert "Asked for a pastor" in body
         assert "Running without staff time" in body
 
 

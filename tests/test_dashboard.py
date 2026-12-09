@@ -50,15 +50,29 @@ class TestPage:
         page = client.get("/", headers=H).data
         for text in (b"Welcome To Your Dashboard", b"The Journey", b"Open People",
                      b"Attendance last Sunday", b"First time guests", b"Next steps taken",
-                     b"Giving month to date", b"Needs a person", b"Church health",
+                     b"Giving month to date", b"Asked for a pastor", b"Church health",
                      b"Running without staff time", b"Request support", b"Search",
-                     b"people flagged as stuck too long",
                      # The footer line says staff follow-ups, because that is
                      # what it counts. It read "next steps taken" while the
                      # tile above it read "Next steps taken" and counted
                      # something else entirely.
                      b"staff follow-ups completed in the last 7 days"):
             assert text in page, text
+
+    def test_the_stuck_card_is_not_on_the_page(self, client, sign_in, db):
+        """Switched off 2026-12-09, so its heading and its footer count are
+        both gone. Here rather than only in test_stuck.py because this is the
+        page staff actually look at, and a card showing a permanent zero is
+        worse than no card: it reads as a healthy church.
+
+        Turning the feature back on fails this test, which is the point. It
+        says to put the two strings back in the list above.
+        """
+        sign_in("pastor@journeychurchsemo.com")
+        page = client.get("/", headers=H).data
+
+        assert b"Needs a person" not in page
+        assert b"people flagged as stuck too long" not in page
 
     def test_subheading_counts_down_to_sunday(self, client, sign_in, db):
         sign_in("pastor@journeychurchsemo.com")
@@ -81,7 +95,7 @@ class TestPage:
 
 
 class TestNumbers:
-    def test_stuck_counted_per_stage(self, db):
+    def test_stuck_counted_per_stage(self, db, stuck_on):
         """Counted per stage, and only stages that can flag may appear.
 
         This used to assert {"visitor": 2, "attender": 1}, which read as a
@@ -95,23 +109,33 @@ class TestNumbers:
         up in these counts is the bug that once put 39 of Journey's 54 people
         on the list.
         """
-        from app.stages import FLAGGING_STAGES, STAGES
-
+        flagging = stuck_on.flagging
         old = utcnow() - timedelta(days=200)
-        for stage in STAGES:
+        for stage in stuck_on.by_code.values():
             person(db, stage.code, stage_since=old, last_contact_at=old)
-        person(db, FLAGGING_STAGES[0].code, stage_since=old, last_contact_at=old)
+        person(db, flagging[0].code, stage_since=old, last_contact_at=old)
         db.session.commit()
 
         counts = dashboard.stuck_by_stage(journey(db).id)
 
         # Every stage that can flag, and nothing else.
-        flagging = {s.code for s in FLAGGING_STAGES}
-        assert set(counts) == flagging
+        assert set(counts) == {s.code for s in flagging}
         # Two were seeded on the first flagging stage, one on each other.
-        assert counts[FLAGGING_STAGES[0].code] == 2
-        for stage in FLAGGING_STAGES[1:]:
+        assert counts[flagging[0].code] == 2
+        for stage in flagging[1:]:
             assert counts[stage.code] == 1
+
+    def test_nothing_is_counted_while_the_feature_is_off(self, db):
+        """The live policy. Without the explicit false clause in
+        `_stuck_clause`, an empty OR renders as no condition at all and this
+        returned every adult on the roster."""
+        old = utcnow() - timedelta(days=200)
+        for code in ("visitor", "member", "volunteer", "disciple", "leader"):
+            person(db, code, stage_since=old, last_contact_at=old)
+        db.session.commit()
+
+        assert dashboard.stuck_by_stage(journey(db).id) == {}
+        assert Person.stuck_count(journey(db).id) == 0
 
     def test_a_stage_that_cannot_flag_never_appears(self, db):
         """The half of the rule above that no longer follows from the other.

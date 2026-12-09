@@ -73,7 +73,11 @@ class TestArchivingInBulk:
         )
         assert Person.total_for_church(journey.id) == before - len(roster)
 
-    def test_they_stop_being_flagged_as_stuck(self, db, journey, roster, staff):
+    def test_they_stop_being_flagged_as_stuck(
+        self, db, journey, roster, staff, stuck_on
+    ):
+        """Against the policy in conftest: the live one flags nobody as of
+        2026-12-09, so this would pass before the archive ran."""
         for person in roster:
             person.stage_since = utcnow() - timedelta(days=400)
         db.session.commit()

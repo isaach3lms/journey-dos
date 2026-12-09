@@ -752,6 +752,15 @@ class Person(TenantScoped, TimestampMixin, db.Model):
         # whole clause, which is what it used to be. Pulled outside, a
         # recently contacted Visitor would drop off the list, and a Visitor
         # is stuck because the contact did not move them.
+        if not FLAGGING_STAGES:
+            # No stage flags anybody, so nobody is stuck. Said explicitly
+            # because `or_()` with nothing in it renders as no condition at
+            # all, which left the clause as `is_child = false` and returned
+            # every adult on the roster. Switching the feature off in
+            # `app/stages.py` would have put all 54 people on the dashboard
+            # as needing follow-up, which is the opposite of off.
+            return db.false()
+
         branches = []
         for stage in FLAGGING_STAGES:
             conditions = [

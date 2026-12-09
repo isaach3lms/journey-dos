@@ -20,12 +20,7 @@ from app.models import (
     User,
 )
 from app.models.base import utcnow
-from app.stages import (
-    CONTACT_WINDOW_DAYS,
-    FLAGGING_STAGES,
-    STAGE_BY_CODE,
-    STAGES,
-)
+from app.stages import CONTACT_WINDOW_DAYS
 from tests.conftest import JOURNEY_HOST, PASSWORD
 
 STAFF = "pastor@journeychurchsemo.com"
@@ -49,6 +44,68 @@ def add_person(db, slug, first, last, stage, days_in_stage, days_since_contact=N
     return person
 
 
+class TestTheFeatureIsSwitchedOff:
+    """What the product actually does today.
+
+    Everything else in this file runs against `stuck_on`. This class is the
+    only one reading the live configuration, so if somebody turns the feature
+    back on these are the tests that fail and tell them to update this file
+    rather than the engine quietly disagreeing with the screens.
+    """
+
+    def test_no_stage_flags_anybody(self):
+        from app.stages import FLAGGING_STAGES, STAGES
+
+        assert FLAGGING_STAGES == ()
+        for stage in STAGES:
+            assert stage.stuck_after is None, stage.code
+
+    def test_the_switch_agrees(self):
+        from app.stages import stuck_enabled
+
+        assert stuck_enabled is False
+
+    def test_nobody_is_stuck_however_long_they_have_been_there(self, db):
+        """The property, against the live policy. A Visitor of five years
+        with no contact ever is the most flaggable row there is."""
+        person = add_person(db, "journey", "Very", "Old", "visitor", 2000, None)
+
+        assert not person.is_stuck
+        assert person.stuck_reason is None
+
+    def test_the_cli_says_the_feature_is_off(self, app, db):
+        """`flask stuck` printed "Nobody is stuck at The Journey. Everyone
+        past their stage's expected time has been contacted within 21 days",
+        which describes the rule that was replaced and reads as a clean bill
+        of health for a church nobody has checked."""
+        add_person(db, "journey", "Very", "Old", "visitor", 2000, None)
+
+        result = app.test_cli_runner().invoke(
+            args=["stuck", "--church", "journey"])
+
+        assert result.exit_code == 0
+        assert "switched off" in result.output
+        assert "Nobody is stuck" not in result.output
+
+    def test_the_query_returns_nothing(self, db):
+        from app.models import Church
+
+        add_person(db, "journey", "Very", "Old", "visitor", 2000, None)
+        add_person(db, "journey", "Quiet", "Member", "member", 2000, None)
+        church = db.session.scalar(
+            db.select(Church).where(Church.slug == "journey"))
+
+        assert db.session.scalars(Person.stuck(church.id)).all() == []
+
+    def test_the_page_is_gone(self, staff):
+        """A bookmark should say the feature is not here, not show an empty
+        list that reads as a church where nobody needs following up."""
+        response = staff.get("/people/stuck/", headers={"Host": JOURNEY_HOST})
+
+        assert response.status_code == 404
+
+
+@pytest.mark.usefixtures("stuck_on")
 class TestWhatCountsAsStuck:
     """Which conditions apply is a property of the stage.
 
@@ -107,36 +164,44 @@ class TestWhatCountsAsStuck:
         assert person.is_out_of_contact
         assert not person.is_stuck
 
-    @pytest.mark.parametrize(
-        "code", [s.code for s in STAGES if s.stuck_after is None])
-    def test_the_stages_past_member_never_flag(self, db, code):
+    def test_the_stages_past_member_never_flag(self, db, stuck_on):
         """Somebody volunteering, in a group, or leading is not somebody
         staff need to chase, however long they have been there and however
         long since anybody logged a conversation."""
-        person = add_person(db, "journey", "Long", "Timer", code, 5000, None)
-        assert not person.is_stuck
+        never = [s for s in stuck_on.by_code.values() if s.stuck_after is None]
+        assert never, "the policy flags every stage, so this proves nothing"
+        for stage in never:
+            person = add_person(
+                db, "journey", "Long", "Timer", stage.code, 5000, None)
+            assert not person.is_stuck, stage.code
 
-    @pytest.mark.parametrize("stage", FLAGGING_STAGES)
-    def test_every_flagging_stage_can_flag(self, db, stage):
+    def test_every_flagging_stage_can_flag(self, db, stuck_on):
         """Walks the policy rather than naming stages, so adding one to the
-        rail cannot leave it silently unexercised."""
-        person = add_person(
-            db, "journey", "T", stage.code.title(), stage.code,
-            stage.stuck_after + 5, None,
-        )
-        assert person.is_stuck
+        rail cannot leave it silently unexercised.
 
-    @pytest.mark.parametrize("stage", FLAGGING_STAGES)
-    def test_the_boundary_is_strictly_past_the_threshold(self, db, stage):
+        A loop rather than a parametrize because the policy now comes from a
+        fixture, and parametrize is resolved at collection time, before any
+        fixture has run."""
+        assert stuck_on.flagging, "nothing to exercise"
+        for stage in stuck_on.flagging:
+            person = add_person(
+                db, "journey", "T", stage.code.title(), stage.code,
+                stage.stuck_after + 5, None,
+            )
+            assert person.is_stuck, stage.code
+
+    def test_the_boundary_is_strictly_past_the_threshold(self, db, stuck_on):
         """Read off the stage rather than typed in, so retiming a stage
         cannot leave this passing against a number nobody uses."""
-        days = stage.stuck_after
-        exactly = add_person(
-            db, "journey", "Exactly", "OnIt", stage.code, days, None)
-        assert not exactly.is_stuck
-        one_more = add_person(
-            db, "journey", "One", "Over", stage.code, days + 1, None)
-        assert one_more.is_stuck
+        assert stuck_on.flagging, "nothing to exercise"
+        for stage in stuck_on.flagging:
+            days = stage.stuck_after
+            exactly = add_person(
+                db, "journey", "Exactly", "OnIt", stage.code, days, None)
+            assert not exactly.is_stuck, stage.code
+            one_more = add_person(
+                db, "journey", "One", "Over", stage.code, days + 1, None)
+            assert one_more.is_stuck, stage.code
 
     def test_the_contact_window_boundary_applies_to_members(self, db):
         inside = add_person(
@@ -162,32 +227,40 @@ class TestWhatCountsAsStuck:
         assert outside.is_stuck
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestThePolicyItself:
-    """The numbers, pinned.
+    """The numbers the engine tests run under, pinned.
 
     Every other test here reads the threshold off the stage, which is right:
     retiming a stage should extend those tests rather than break them. The
     cost is that none of them notices if the number itself changes, so this
-    is the one place that names it. Changing these is a decision, not a
-    typo."""
+    is the one place that names it.
 
-    def test_a_visitor_flags_after_thirty_days_on_time_alone(self):
-        visitor = STAGE_BY_CODE["visitor"]
+    These numbers are `WAS_LIVE`, not the live policy, which flags nobody and
+    is pinned by `TestTheFeatureIsSwitchedOff`. They are what the engine is
+    proven against and the shape the replacement has to beat, so changing
+    them is a decision about the test bed, not about the product."""
+
+    def test_a_visitor_flags_after_thirty_days_on_time_alone(self, stuck_on):
+        visitor = stuck_on.by_code["visitor"]
 
         assert visitor.stuck_after == 30
         assert visitor.stuck_needs_silence is False
 
-    def test_a_member_flags_after_thirty_days_and_only_while_quiet(self):
-        member = STAGE_BY_CODE["member"]
+    def test_a_member_flags_after_thirty_days_and_only_while_quiet(
+        self, stuck_on
+    ):
+        member = stuck_on.by_code["member"]
 
         assert member.stuck_after == 30
         assert member.stuck_needs_silence is True
 
-    def test_nothing_past_member_flags_at_all(self):
+    def test_nothing_past_member_flags_at_all(self, stuck_on):
         for code in ("volunteer", "disciple", "leader"):
-            assert STAGE_BY_CODE[code].stuck_after is None, code
+            assert stuck_on.by_code[code].stuck_after is None, code
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestChildrenAreNeverStuck:
     """A five year old is not somebody staff failed to follow up with.
 
@@ -223,6 +296,7 @@ class TestChildrenAreNeverStuck:
         assert not child.is_stuck
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestWhyTheyAreListed:
     """The reason has to name the condition that actually flagged them."""
 
@@ -249,6 +323,7 @@ class TestWhyTheyAreListed:
         assert person.stuck_reason is None
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestTheQueryMatchesTheProperty:
     """The SQL and the Python must agree, or the dashboard lies."""
 
@@ -301,6 +376,7 @@ class TestTheQueryMatchesTheProperty:
         assert {p.first_name for p in db.session.scalars(Person.stuck(journey.id))} == {"J"}
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestLoggingContactClearsTheFlag:
     """Log the call, watch the flag clear. On the stages where that is true.
 
@@ -433,6 +509,7 @@ class TestLoggingContactClearsTheFlag:
         assert stranger.last_contact_at is None
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestDenormalizedColumnStaysHonest:
     def test_recompute_rebuilds_from_the_log(self, app, db):
         person = add_person(db, "journey", "Drift", "Case", "visitor", 60, None)
@@ -468,6 +545,7 @@ class TestDenormalizedColumnStaysHonest:
         assert rebuilt.last_contact_at is None
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestNextSteps:
     def _staff_user(self, db):
         return db.session.scalar(
@@ -615,6 +693,7 @@ class TestNextSteps:
         assert not step.is_overdue
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestOwnership:
     def test_taking_ownership(self, db, staff):
         person = add_person(db, "journey", "Marcus", "Webb", "visitor", 60, None)
@@ -657,6 +736,7 @@ class TestOwnership:
         assert Person.unowned_count(church) == 1
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestDashboard:
     def test_the_flagged_card_shows_stuck_people(self, db, staff):
         add_person(db, "journey", "Camila", "Reyes", "visitor", 60, None)
@@ -677,6 +757,20 @@ class TestDashboard:
         r = member.get("/", headers={"Host": JOURNEY_HOST})
         assert b"Needs a person" not in r.data
 
+    def test_the_stuck_page_works_while_the_policy_is_on(self, db, staff):
+        """The page the redesign will revive.
+
+        Added because a mutation showed nothing exercised this route under a
+        live policy: the only other route test here is the 403, which the
+        decorator answers before the view body runs, so the 404 guard could
+        have fired on everybody unnoticed.
+        """
+        add_person(db, "journey", "Camila", "Reyes", "visitor", 60, None)
+        r = staff.get("/people/stuck/", headers={"Host": JOURNEY_HOST})
+
+        assert r.status_code == 200
+        assert b"Camila" in r.data
+
     def test_the_stuck_page_requires_a_leader(self, member):
         assert member.get("/people/stuck/", headers={"Host": JOURNEY_HOST}).status_code == 403
 
@@ -686,6 +780,7 @@ class TestDashboard:
         assert Person.contacted_since(person.church_id, 7) == 1
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestTheBoundaryIsTheSameInBothPlaces:
     """The one-day window where the SQL and the property disagreed.
 
@@ -698,7 +793,7 @@ class TestTheBoundaryIsTheSameInBothPlaces:
     boundary. These sit on it.
     """
 
-    def test_they_agree_across_the_whole_boundary(self, db):
+    def test_they_agree_across_the_whole_boundary(self, db, stuck_on):
         """Swept per transitional stage rather than for one named stage.
 
         This read STAGE_BY_CODE["attender"] until that stage was retired.
@@ -706,8 +801,8 @@ class TestTheBoundaryIsTheSameInBothPlaces:
         flag, and walking FLAGGING_STAGES means the next stage change extends
         the sweep instead of breaking it.
         """
-        assert FLAGGING_STAGES, "nothing left that can flag"
-        for stage in FLAGGING_STAGES:
+        assert stuck_on.flagging, "nothing left that can flag"
+        for stage in stuck_on.flagging:
             limit = stage.stuck_after
             for hours in range(limit * 24 - 6, limit * 24 + 54, 3):
                 person = add_person(
@@ -726,7 +821,7 @@ class TestTheBoundaryIsTheSameInBothPlaces:
                     f"property said {person.is_stuck}"
                 )
 
-    def test_they_agree_across_the_contact_window_boundary(self, db):
+    def test_they_agree_across_the_contact_window_boundary(self, db, stuck_on):
         """The same bug on the other side of the AND.
 
         Fixed for stage_since first, and this swept it up: Sam Hartley in the
@@ -737,7 +832,8 @@ class TestTheBoundaryIsTheSameInBothPlaces:
         place the contact window can decide anything. On Visitor it is not
         consulted at all, which `TestWhatCountsAsStuck` covers directly.
         """
-        silent_stages = [s for s in FLAGGING_STAGES if s.stuck_needs_silence]
+        silent_stages = [
+            s for s in stuck_on.flagging if s.stuck_needs_silence]
         assert silent_stages, "no stage consults the contact window any more"
         code = silent_stages[0].code
         for hours in range(CONTACT_WINDOW_DAYS * 24 - 6, CONTACT_WINDOW_DAYS * 24 + 54, 3):
@@ -757,9 +853,9 @@ class TestTheBoundaryIsTheSameInBothPlaces:
                 f"property said {person.is_stuck}"
             )
 
-    def test_a_flagged_person_always_has_a_reason(self, db):
+    def test_a_flagged_person_always_has_a_reason(self, db, stuck_on):
         """The card rendered "None" for anyone caught in the gap."""
-        stage = FLAGGING_STAGES[0]
+        stage = stuck_on.flagging[0]
         limit = stage.stuck_after
         for hours in (limit * 24, limit * 24 + 1, limit * 24 + 25):
             person = add_person(

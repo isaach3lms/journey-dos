@@ -602,11 +602,22 @@ a{{
     def stuck(church_slug):
         """Who is stuck, and why. The same answer the dashboard shows."""
         from app.models import Person
-        from app.stages import CONTACT_WINDOW_DAYS
+        from app.stages import CONTACT_WINDOW_DAYS, stuck_enabled
 
         church = Church.by_slug(church_slug)
         if church is None:
             raise click.ClickException(f"No church with slug {church_slug!r}.")
+
+        if not stuck_enabled:
+            # Switched off 2026-12-09. Without this the command printed
+            # "Nobody is stuck", which is both a description of the old rule
+            # and a clean bill of health for a church nobody has checked.
+            click.echo(
+                "The stuck list is switched off. No stage carries a "
+                "`stuck_after` in app/stages.py, so nobody is flagged and "
+                "this command has nothing to report."
+            )
+            return
 
         people = db.session.scalars(Person.stuck(church.id)).all()
         if not people:

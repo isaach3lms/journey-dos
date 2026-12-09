@@ -11,6 +11,7 @@ from datetime import timedelta
 import pytest
 
 from app import dashboard
+from app.content import DASHBOARD
 from app.models import (
     Church, OutboxMessage, Person, PersonEvent, SupportRequest, User,
 )
@@ -235,6 +236,17 @@ class TestOnTheDashboard:
         assert "Alicia Romero" in card
         assert "A conversation" in card
 
+    def test_the_heading_is_printed_once(self, db, person_record, client, sign_in):
+        """The card used to carry two sections, so the support half had its
+        own subheading under the card's heading. Stuck was switched off on
+        2026-12-09 and the card heading became this same string, which
+        printed it twice over one list."""
+        a_request(db, person_record)
+        sign_in("pastor@journeychurchsemo.com")
+        page = client.get("/", headers=H).data.decode()
+
+        assert page.count(DASHBOARD["support_heading"]) == 1
+
     def test_it_links_to_their_profile(self, db, person_record, client, sign_in):
         a_request(db, person_record)
         sign_in("pastor@journeychurchsemo.com")
@@ -268,17 +280,33 @@ class TestOnTheDashboard:
         assert len(data["support_open"]) == 1
 
     def test_an_answered_one_drops_off(self, db, person_record, client, sign_in):
+        """Asserts the request is gone, not that the card is.
+
+        It used to assert the heading was absent, which worked only because
+        the card belonged to the stuck list and borrowed this heading when a
+        request was open. Stuck was switched off on 2026-12-09, so the card
+        is now about support alone and carries this heading permanently, with
+        an empty state under it. The behaviour that matters is the same:
+        once answered, the request is not listed.
+        """
         row = a_request(db, person_record)
         row.answer(None)
         db.session.commit()
         sign_in("pastor@journeychurchsemo.com")
         page = client.get("/", headers=H).data.decode()
-        assert "Asked for a pastor" not in page
+
+        assert "Alicia Romero" not in page
+        assert "A conversation" not in page
+        assert DASHBOARD["support_empty"] in page
 
     def test_the_card_still_reads_when_nobody_asked(self, db, client, sign_in):
+        """An empty card has to say something. It read the stuck empty state
+        until stuck was switched off on 2026-12-09; now it says nobody asked,
+        which is what the card is about."""
         sign_in("pastor@journeychurchsemo.com")
-        page = client.get("/", headers=H).data
-        assert b"Nobody is stuck" in page or b"Needs a person" in page
+        page = client.get("/", headers=H).data.decode()
+
+        assert DASHBOARD["support_empty"] in page
 
     def test_a_member_never_sees_the_dashboard(self, db, client, alicia):
         response = client.get("/", headers=H, follow_redirects=False)

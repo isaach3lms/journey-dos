@@ -257,7 +257,15 @@ class TestRemoving:
             assert b"could not find that person" in response.data
 
 
+@pytest.mark.usefixtures("stuck_on")
 class TestChildrenAreNotFollowUp:
+    """Runs against the policy in conftest rather than the live one.
+
+    The stuck list was switched off on 2026-12-09. Without the fixture the
+    child half of this pair passes because nobody flags at all, which is not
+    what it is here to prove, and the adult half fails.
+    """
+
     def test_a_child_never_shows_as_stuck(self, db, client, parent):
         """Visitor plus 200 quiet days would flag an adult. A five year old is
         not somebody staff failed to call."""

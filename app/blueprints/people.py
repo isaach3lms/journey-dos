@@ -77,6 +77,7 @@ from app.stages import (
     STAGE_BY_CODE,
     is_forward,
     next_stage,
+    stuck_enabled,
     KIDS,
     recommended_next_step,
     stage_label,
@@ -487,6 +488,14 @@ def add_note(person_id: int):
 @login_required
 @min_role("leader")
 def stuck_list():
+    # Switched off in `app/stages.py` on 2026-12-09. Without this the page
+    # still resolves and renders an empty list, which to anybody holding a
+    # bookmark looks like a church where nobody needs following up rather
+    # than a feature that is not running. A 404 is the honest answer, and it
+    # goes away on its own when a stage gets its `stuck_after` back.
+    if not stuck_enabled:
+        abort(404)
+
     people = db.session.scalars(Person.stuck(g.church.id)).all()
     return render_template(
         "people/stuck.html",

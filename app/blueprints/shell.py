@@ -26,6 +26,7 @@ from app.models import Person, SequenceEnrollment
 from app.extensions import db
 from app.dashboard import build as build_dashboard
 from app.security import min_role
+from app.stages import stuck_enabled
 from app.stages import CONTACT_WINDOW_DAYS, stages_for
 
 # Where "Request support" goes. Between Sundays supports every church on the
@@ -59,6 +60,12 @@ def index():
         people_content=PEOPLE,
         show_rail=show_rail,
         stuck_content=STUCK,
+        # Whether the stuck list exists at all. Switched off in
+        # `app/stages.py` on 2026-12-09 while a better way of spotting who
+        # needs attention is designed. Read here rather than hardcoded, so
+        # putting `stuck_after` back on a stage brings these screens back
+        # without anybody remembering this line.
+        stuck_enabled=stuck_enabled,
         flagged=db.session.scalars(Person.stuck(g.church.id, limit=5)).all()
         if show_rail else [],
         contact_window=CONTACT_WINDOW_DAYS,

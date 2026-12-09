@@ -88,12 +88,12 @@ STAGES: tuple[Stage, ...] = (
     # Transitional. People should be moving out of this one.
     Stage("visitor", "Visitor", 0,
           "Has been here once, or a few times. Not committed yet.",
-          is_transitional=True, stuck_after=30),
+          is_transitional=True),
 
     # Destinations. Staying here for years is the point, not a problem.
     Stage("member", "Member", 1,
           "Has committed to this church publicly.",
-          is_transitional=False, stuck_after=30, stuck_needs_silence=True),
+          is_transitional=False),
     Stage("volunteer", "Volunteer", 2,
           "Serving on a team.",
           is_transitional=False),
@@ -124,9 +124,23 @@ TRANSITIONAL_STAGES: tuple[Stage, ...] = tuple(s for s in STAGES if s.is_transit
 
 # The stages that can put somebody on the stuck list at all, so callers walk
 # a named thing rather than re-deriving the filter and drifting from it.
+#
+# **Empty on purpose, 2026-12-09.** The stuck list is switched off while a
+# better way of spotting who needs attention is worked out. Nothing was
+# deleted: the engine, its boundary arithmetic and the sweeps that keep the
+# SQL and the Python property agreeing are all still here and still tested.
+#
+# To switch it back on, put `stuck_after` back on a stage above and the whole
+# feature returns, screens included. `stuck_enabled` below is what the
+# templates read, so the dashboard card and the page come back with it rather
+# than needing their own edit. One knob, both directions.
 FLAGGING_STAGES: tuple[Stage, ...] = tuple(
     s for s in STAGES if s.stuck_after is not None
 )
+
+# Whether the feature exists at all, for templates and routes. Derived rather
+# than a second switch, because two switches drift and one cannot.
+stuck_enabled: bool = bool(FLAGGING_STAGES)
 
 STAGE_CODES: tuple[str, ...] = tuple(stage.code for stage in STAGES)
 STAGE_BY_CODE: dict[str, Stage] = {stage.code: stage for stage in STAGES}

@@ -172,7 +172,23 @@ class Resource(TenantScoped, TimestampMixin, db.Model):
         self.published_at = None
 
     def next_position(self) -> int:
-        return max((s.position for s in self.sessions), default=0) + 1
+        """One past the highest position on this resource.
+
+        Asks the database rather than `self.sessions`. A `ResourceSession` is
+        built with `resource_id=...` rather than appended, so the
+        relationship does not see it and two calls in one request hand back
+        the same number, which the (resource_id, position) unique index then
+        refuses. Same shape as the bug that made cloning a three-strand
+        Sunday a 500; see `Service.next_track_position`.
+        """
+        if self.id is None:
+            return max((s.position or 0 for s in self.sessions), default=0) + 1
+
+        highest = db.session.scalar(
+            db.select(db.func.max(ResourceSession.position))
+            .where(ResourceSession.resource_id == self.id)
+        )
+        return (highest or 0) + 1
 
     # -- artwork ------------------------------------------------------------
 

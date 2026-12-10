@@ -24,7 +24,8 @@ from flask_login import current_user, login_required
 from app.accounts import send_set_password
 from app.audit import record
 from app.brand import assert_accent_readable
-from app.content import ANDROID, METRICS, PEOPLE, SETTINGS
+from app.content import (ANDROID, METRICS, PEOPLE, SETTINGS,
+                         SMS_SETTINGS)
 from app.extensions import db
 from app.mail.health import email_health, explain
 from app.notify_catalogue import GROUPS as notify_groups
@@ -59,8 +60,37 @@ ROWS = (
     # Next to push, because both are about the app on somebody's phone
     # rather than about the website.
     "android",
+    # Beside the other sending channels. Unlike them, this row decides
+    # whether a public page will accept a sign-up at all, so it carries a
+    # pill that says so rather than sitting silently incomplete.
+    "text-messages",
     "audit", "support",
 )
+
+
+def _sms_counts(church_id: int) -> tuple[int, int]:
+    """How many numbers may be texted, and how many opted out.
+
+    Shown on the settings row because the only other way to know whether the
+    opt-in page is working is to fill it in yourself. Two cheap counts rather
+    than a list: staff want to know it is collecting, and the roster is where
+    individual people belong.
+    """
+    from app.models import SmsConsent
+
+    live = db.session.scalar(
+        db.select(db.func.count(SmsConsent.id)).where(
+            SmsConsent.church_id == church_id,
+            SmsConsent.revoked_at.is_(None),
+        )
+    ) or 0
+    revoked = db.session.scalar(
+        db.select(db.func.count(SmsConsent.id)).where(
+            SmsConsent.church_id == church_id,
+            SmsConsent.revoked_at.is_not(None),
+        )
+    ) or 0
+    return live, revoked
 
 
 def _back(row: str):
@@ -123,6 +153,9 @@ def index():  # noqa: C901
         # "Metrics digest" across all three.
         metrics=METRICS,
         android=ANDROID,
+        sms=SMS_SETTINGS,
+        sms_live=_sms_counts(g.church.id)[0],
+        sms_revoked=_sms_counts(g.church.id)[1],
         timezones=COMMON_TIMEZONES,
         # What the church actually runs on. A blank column is not "None"
         # on screen, it is the fallback the rest of the app already uses.
@@ -1315,3 +1348,45 @@ def push_service():
         found=found,
         active="settings",
     )
+
+
+@bp.post("/text-messages/")
+@login_required
+@min_role("staff")
+def save_sms_contact():
+    """The customer care contact a carrier requires on the opt-in page.
+
+    Staff only and audited, for the same reason as the Android fields: these
+    do not break anything visible, they decide whether the public opt-in page
+    will take a sign-up at all. A church that finds its page closed needs to
+    be able to see who last changed these and when.
+    """
+    church = g.church
+    before = (church.sms_support_phone, church.sms_support_email)
+
+    church.sms_support_phone = (
+        request.form.get("sms_phone") or "").strip() or None
+    church.sms_support_email = (
+        request.form.get("sms_email") or "").strip().lower() or None
+    after = (church.sms_support_phone, church.sms_support_email)
+
+    if after != before:
+        record(
+            BRAND_CHANGED,
+            "Text message contact changed",
+            actor=current_user,
+            subject_type="church",
+            subject_id=church.id,
+            subject_label=church.name,
+            detail=(
+                "opt-in page open" if church.sms_optin_ready
+                else "opt-in page closed, a field is missing"
+            ),
+        )
+    db.session.commit()
+    flash(
+        SMS_SETTINGS["saved"] if church.sms_optin_ready
+        else SMS_SETTINGS["incomplete"],
+        "notice" if church.sms_optin_ready else "error",
+    )
+    return _back("text-messages")

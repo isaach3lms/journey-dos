@@ -1,0 +1,44 @@
+{% extends "public.html" %}
+{% block title %}{{ content.title.format(church=church.name) }} | {{ church.name }}{% endblock %}
+
+{# The messaging programme's terms, as their own document.
+
+   Its own page rather than a section of the privacy policy, because a
+   carrier wants to open the terms for the messaging programme on their own
+   and because consent must not be bundled with either document. Linked from
+   below the opt-in checkbox, never from inside its label. #}
+
+{% block inner %}
+  <h1>{{ content.title.format(church=church.name) }}</h1>
+
+  <h2 class="policyh">{{ content.programme_heading }}</h2>
+  <p>{{ content.programme.format(church=church.name) }}</p>
+
+  <h2 class="policyh">{{ content.optin_heading }}</h2>
+  <p>{{ content.optin.format(church=church.name) }}</p>
+  <p>{{ content.optin_optional.format(church=church.name) }}</p>
+
+  <h2 class="policyh">{{ content.frequency_heading }}</h2>
+  <p>{{ content.frequency }}</p>
+
+  <h2 class="policyh">{{ content.stop_heading }}</h2>
+  <p>{{ content.stop }}</p>
+  <p>{{ content.help }}</p>
+
+  <h2 class="policyh">{{ content.carrier_heading }}</h2>
+  <p>{{ content.carrier }}</p>
+
+  <h2 class="policyh">{{ content.sharing_heading }}</h2>
+  <p>{{ content.sharing }}</p>
+
+  <h2 class="policyh">{{ content.contact_heading }}</h2>
+  <p>{{ content.contact.format(church=church.name,
+                               phone=church.sms_support_phone or '',
+                               email=church.sms_support_email or '') }}</p>
+
+  <p class="footnote">
+    <a href="{{ url_for('public.sms_optin') }}">{{ content.optin_link }}</a>
+    &middot;
+    <a href="{{ url_for('public.privacy') }}">{{ content.privacy_link }}</a>
+  </p>
+{% endblock %}

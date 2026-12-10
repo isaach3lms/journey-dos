@@ -293,8 +293,10 @@ def add_session(resource_id: int):
     session = ResourceSession(
         church_id=g.church.id,
         resource_id=resource.id,
-        # Computed from what exists rather than taken from the form, so two
-        # people adding a day at once cannot collide on the unique constraint.
+        # Computed from what exists rather than taken from the form, so a
+        # stale page cannot post a position that is already taken. Not
+        # concurrency safe, which this comment used to claim: reading a max
+        # and inserting is two steps. See the same note in services.py.
         position=resource.next_position(),
         title=title[:200],
         passage_ref=(request.form.get("passage_ref") or "").strip() or None,

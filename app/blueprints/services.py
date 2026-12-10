@@ -723,8 +723,14 @@ def add_item(service_id: int):
             church_id=g.church.id,
             service_id=service.id,
             track_id=track.id,
-            # Computed rather than taken from the form, so two people adding an
-            # item at once cannot collide on the unique constraint.
+            # Computed rather than taken from the form, so a stale page open
+            # since before somebody else added a line cannot post a position
+            # that is already taken. It is NOT concurrency safe and the
+            # comment here used to claim it was: reading a max and inserting
+            # is two steps, so two simultaneous adds still get the same
+            # number and one gets a 500 on the unique constraint. Rare enough
+            # to live with on a Sunday plan, wrong enough not to be written
+            # down as solved.
             position=track.next_position(),
             kind=ITEM_SONG if song else ITEM_ELEMENT,
             title=title[:200],

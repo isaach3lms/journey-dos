@@ -263,6 +263,32 @@ class Church(TimestampMixin, db.Model):
         named = _addresses(self.account_request_email)
         return named or [DEFAULT_ACCOUNT_REQUEST_EMAIL]
 
+    # Customer care for text messages, shown on the public opt-in page.
+    #
+    # Carrier rules require a way to reach a human about the messaging
+    # programme itself, and it has to be the church rather than the platform:
+    # somebody who replies HELP is asking the organisation whose name is on
+    # the message, and "email the software vendor" is not an answer to that.
+    # These are the two fields Twilio's reviewer looks for and the reason
+    # Journey's first two submissions had nothing to point at.
+    sms_support_phone: Mapped[Optional[str]] = mapped_column(String(40))
+    sms_support_email: Mapped[Optional[str]] = mapped_column(String(255))
+
+    @property
+    def sms_optin_ready(self) -> bool:
+        """Whether the opt-in page has everything a carrier requires.
+
+        Checked rather than assumed, because a page missing its customer
+        care contact is a page that fails review, and finding that out from
+        a rejection notice costs a week. Settings warns on this, and the
+        page itself says plainly that it is not open yet rather than
+        collecting consent it cannot defend.
+        """
+        return bool(
+            (self.sms_support_phone or "").strip()
+            and (self.sms_support_email or "").strip()
+        )
+
     # The Android app, if this church has one on Google Play.
     #
     # Both of these exist to serve `/.well-known/assetlinks.json`, the file

@@ -2720,6 +2720,35 @@ a.tvalue.link:hover{color:var(--accent);text-decoration-color:var(--accent)}
 .fieldhint{font-size:11.5px;color:var(--muted-2);line-height:1.45;margin:6px 0 0}
 .cardform .input{width:100%}
 .cardform .check{margin:16px 0}
+
+/* The text message consent block.
+
+   Boxed and labelled on purpose. A carrier reviewer has to be able to see at
+   a glance that this one checkbox is about text messages and is separate
+   from the rest of the form: a consent bundled into a wall of fields is what
+   Journey's 2026-12-09 rejection called out. The border is the visual half
+   of that argument, so it is not decoration.
+
+   The disclosures sit tight under the label rather than spaced like ordinary
+   field hints, because they belong to the checkbox above them and a gap
+   makes them read as unrelated small print. */
+.consent{
+  border:1px solid var(--line);border-radius:var(--r);
+  padding:14px 16px 16px;margin:20px 0 4px;
+}
+.consent legend{
+  font-family:var(--font-head);font-size:12px;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--muted);padding:0 6px;
+}
+.consent .check{margin:2px 0 10px;align-items:flex-start}
+.consent .check span{line-height:1.5}
+/* Darker and a shade larger than an ordinary field hint. These four lines
+   are the required disclosures, not small print: a carrier reviewer has to
+   read them off the page, and the person ticking the box is agreeing to
+   them. `--muted-2` at 11.5px is the right weight for "we will not share
+   your number with your group leader" and the wrong one for the terms of a
+   messaging programme. */
+.consent .fieldhint{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
 /* `display:block` matters more than it looks. An inline-block textarea sits
    on a text baseline, which leaves a strip of whitespace under it, so the
    hint below a textarea sat noticeably lower than the same hint below an

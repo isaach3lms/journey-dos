@@ -174,6 +174,58 @@ class TestPublishing:
     def test_next_position_follows_the_last(self, db, plan):
         assert plan.next_position() == 6
 
+    def test_two_calls_in_one_request_do_not_collide(self, db, plan):
+        """Reads the database rather than `self.sessions`.
+
+        A `ResourceSession` is built with `resource_id=...` rather than
+        appended, so the relationship never sees it. Reading the collection
+        meant two calls in one request handed back the same number and the
+        second insert died on the unique index.
+
+        Only called once per request today, so this was never a live bug. It
+        is the same shape as the one that made cloning a three-strand Sunday
+        a 500 for a month, and the first route that adds two days at once
+        would have found it the hard way. The flush below is what the clone
+        path did and what any such route would do.
+        """
+        first = plan.next_position()
+        db.session.add(
+            ResourceSession(
+                church_id=plan.church_id, resource_id=plan.id,
+                position=first, title="Day six",
+            )
+        )
+        db.session.flush()
+
+        assert plan.next_position() == first + 1
+
+    def test_each_resource_numbers_from_its_own_sessions(self, db, plan):
+        """A second study in the same church starts at 1.
+
+        The matching mutation on the service side escaped because no test had
+        two subjects carrying rows, so a helper ignoring the filter looked
+        correct while leaving gaps.
+        """
+        other = Resource(church_id=plan.church_id, title="Another Study",
+                         kind="reading_plan")
+        db.session.add(other)
+        db.session.commit()
+
+        assert plan.next_position() == 6
+        assert other.next_position() == 1
+
+    def test_it_counts_a_row_added_but_not_yet_flushed(self, db, plan):
+        """Autoflush covers this: issuing the query flushes the pending row
+        first, so the max sees it without the method doing anything."""
+        db.session.add(
+            ResourceSession(
+                church_id=plan.church_id, resource_id=plan.id,
+                position=plan.next_position(), title="Day six",
+            )
+        )
+
+        assert plan.next_position() == 7
+
     def test_deleting_a_resource_takes_its_sessions(self, db, plan):
         session_ids = [s.id for s in plan.sessions]
         db.session.delete(plan)

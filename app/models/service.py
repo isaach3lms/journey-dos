@@ -541,7 +541,27 @@ class ServiceTrack(TenantScoped, TimestampMixin, db.Model):
         return sum(item.minutes or 0 for item in self.items if item.pre_service)
 
     def next_position(self) -> int:
-        return max((item.position for item in self.items), default=0) + 1
+        """One past the highest position on this track.
+
+        Asks the database rather than `self.items`, for the reason set out on
+        `Service.next_track_position`: a `ServiceItem` is built with
+        `track_id=...` rather than appended, so the relationship does not see
+        it and two calls in one request hand back the same number. The second
+        insert then dies on the (track_id, position) unique index.
+
+        Only called once per request today, so this was not a live bug. It is
+        the same shape as the one that made cloning a three-strand Sunday a
+        500 for a month, and the first route that adds two lines at once
+        would have found it the hard way.
+        """
+        if self.id is None:
+            return max((i.position or 0 for i in self.items), default=0) + 1
+
+        highest = db.session.scalar(
+            db.select(db.func.max(ServiceItem.position))
+            .where(ServiceItem.track_id == self.id)
+        )
+        return (highest or 0) + 1
 
     @property
     def starts_at(self):

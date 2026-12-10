@@ -574,6 +574,73 @@
     </div>
   </details>
 
+  {# Text messages.
+
+     Two fields that a carrier requires before this church may send marketing
+     texts at all. Unlike every other row here, these decide whether a public
+     page accepts a submission: without both, the opt-in page refuses
+     sign-ups rather than collecting consent nobody can defend at review. The
+     pill says which state it is in, because the alternative is finding out
+     from a rejection notice a week later. #}
+  {# One line, like every other row. Wrapping it put a newline between the id
+     and `open`, which renders fine and fails `test_settings_rows.py`: that
+     test asserts the two are adjacent, because `?open=` landing on the right
+     row is the whole contract of this screen. #}
+  <details class="setrow" id="text-messages" {% if open_row == 'text-messages' %}open{% endif %}>
+    <summary>
+      <span class="fl">
+        <span class="pn">{{ sms.heading }}</span>
+        <span class="pe">
+          {% if church.sms_optin_ready %}{{ sms.sub_on.format(path=url_for('public.sms_optin')) }}
+          {% else %}{{ sms.sub_off }}{% endif %}
+        </span>
+      </span>
+      <span class="pill {% if not church.sms_optin_ready %}pending{% endif %}">
+        {% if church.sms_optin_ready %}{{ sms.pill_on }}
+        {% else %}{{ sms.pill_off }}{% endif %}
+      </span>
+      {{ chev() }}
+    </summary>
+    <div class="setbd">
+      <p class="muted small">{{ sms.intro }}</p>
+
+      <form method="post" action="{{ url_for('settings.save_sms_contact') }}">
+        {{ csrf_field() }}
+        <label class="flabel" for="sms-phone">{{ sms.phone_label }}</label>
+        <input class="input" id="sms-phone" name="sms_phone" type="tel"
+               inputmode="tel" value="{{ church.sms_support_phone or '' }}">
+        <p class="muted small">{{ sms.phone_hint }}</p>
+
+        <label class="flabel" for="sms-email">{{ sms.email_label }}</label>
+        <input class="input" id="sms-email" name="sms_email" type="email"
+               inputmode="email" spellcheck="false" autocapitalize="off"
+               value="{{ church.sms_support_email or '' }}">
+        <p class="muted small">{{ sms.email_hint }}</p>
+
+        <button class="btn" type="submit">{{ sms.save }}</button>
+      </form>
+
+      {# The two pages themselves, one click away. The opt-in address is what
+         a carrier asks for, and handing them the wrong URL is exactly how
+         Journey's registration was rejected twice. #}
+      <p class="digestsend">
+        <a class="link" href="{{ url_for('public.sms_optin') }}" target="_blank"
+           rel="noopener">{{ sms.optin_link }}</a>
+        &middot;
+        <a class="link" href="{{ url_for('public.messaging_terms') }}"
+           target="_blank" rel="noopener">{{ sms.terms_link }}</a>
+      </p>
+      <p class="muted small">{{ sms.link_hint }}</p>
+
+      <h3>{{ sms.consents_heading }}</h3>
+      {% if sms_live or sms_revoked %}
+        <p class="muted small">{{ sms.consents_count.format(n=sms_live, revoked=sms_revoked) }}</p>
+      {% else %}
+        <p class="muted small">{{ sms.consents_none }}</p>
+      {% endif %}
+    </div>
+  </details>
+
   {# Check-in tablets.
 
      Here rather than under Kids because it is an account and a device, not a

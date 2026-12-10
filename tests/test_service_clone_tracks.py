@@ -206,3 +206,80 @@ class TestWhereTheRolesComeFrom:
 
         titles = [i.title for i in the_copy(db).track_named("Kids").items]
         assert titles == ["From The Sunday"]
+
+
+class TestTheSiblingHelpers:
+    """The same shape, swept after the incident.
+
+    `next_track_position` was not the only helper reading a relationship to
+    pick the next number. `ServiceTrack.next_position` and
+    `Resource.next_position` (tested in test_resources.py) did the same, over
+    collections whose rows are also built with a foreign key rather than
+    appended, and both are guarded by a unique index.
+
+    Neither was a live bug, because each is called once per request. Both are
+    one bulk-add route away from being the December 7 outage again, so they
+    now query the database. These tests are what stops the next person
+    putting the collection read back.
+    """
+
+    def test_two_item_positions_in_one_request_do_not_collide(self, db):
+        church = journey(db)
+        service = sunday(db, church)
+        track = add_track(service, None, name="Main", fill=False)
+        db.session.flush()
+
+        first = track.next_position()
+        db.session.add(ServiceItem(
+            church_id=church.id, service_id=service.id, track_id=track.id,
+            position=first, kind="element", title="One", minutes=5))
+        db.session.flush()
+
+        assert track.next_position() == first + 1
+
+    def test_adding_two_lines_back_to_back_survives(self, db):
+        """What a bulk-add route would do. Reading the collection made the
+        second insert die on the (track_id, position) unique index, which is
+        exactly how cloning failed."""
+        church = journey(db)
+        service = sunday(db, church)
+        track = add_track(service, None, name="Main", fill=False)
+        db.session.flush()
+
+        for title in ("One", "Two", "Three"):
+            db.session.add(ServiceItem(
+                church_id=church.id, service_id=service.id, track_id=track.id,
+                position=track.next_position(), kind="element", title=title,
+                minutes=5))
+            db.session.flush()
+        db.session.commit()
+
+        assert [i.position for i in track.items] == [1, 2, 3]
+        assert [i.title for i in track.items] == ["One", "Two", "Three"]
+
+    def test_each_strand_numbers_from_its_own_lines(self, db):
+        """The Kids plan starts at 1, not at wherever the main service ended.
+
+        Added because a mutation swapping the track filter for a church-wide
+        one escaped: no test had two strands carrying lines, so a helper that
+        ignored the strand entirely looked correct. It would not crash, which
+        is worse. The Kids plan's first line would land at position 9 behind
+        a main service with eight, leaving gaps that every reorder then has
+        to clean up.
+        """
+        church = journey(db)
+        service = sunday(db, church)
+        main = add_track(service, None, name="Main", fill=False)
+        kids = add_track(service, None, name="Kids", fill=False)
+        db.session.flush()
+
+        for title in ("One", "Two", "Three"):
+            db.session.add(ServiceItem(
+                church_id=church.id, service_id=service.id, track_id=main.id,
+                position=main.next_position(), kind="element", title=title,
+                minutes=5))
+            db.session.flush()
+        db.session.commit()
+
+        assert main.next_position() == 4
+        assert kids.next_position() == 1

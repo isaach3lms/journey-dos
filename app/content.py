@@ -4975,3 +4975,259 @@ ACCOUNT = {
 
     "privacy_link": "What is stored about you",
 }
+
+
+# ---------------------------------------------------------------------------
+# The text message opt-in page
+#
+# Every string here is a representation to a carrier, not just to a reader.
+# Twilio rejected Journey's registration on 2026-12-09 for two reasons, and
+# both are answered by particular lines below rather than by the page
+# existing:
+#
+#   "The URL submitted as the opt-in example leads directly to the Privacy
+#    Policy rather than the actual opt-in interface."
+#       -> this is a form with a visible phone field, at its own URL.
+#
+#   "Simply collecting a phone number ... or bundling consent with Terms of
+#    Service or a Privacy Policy does not meet carrier requirements."
+#       -> `consent_label` is about text messages and nothing else, the box
+#          ships unchecked, and the form submits without it.
+#
+# The six disclosures under `consent_label` are each required. Removing any
+# one of them fails review:
+#
+#   1. who is sending            -> the church's name, in the label
+#   2. what kind of messages     -> "marketing and informational"
+#   3. frequency                 -> `disclosure_frequency`
+#   4. cost                      -> `disclosure_rates`
+#   5. how to stop and get help  -> `disclosure_stop`
+#   6. that it is optional       -> `disclosure_optional`
+#
+# "Message and data rates may apply" drops the word "Standard", which
+# Twilio permits only for a sender that messages US numbers only. Journey
+# does. A church that ever sends outside the US has to put it back.
+#
+# The wording of `consent_label` and the four `disclosure_*` lines matches
+# Journey's published privacy policy, because a reviewer reads both and a
+# disagreement between them is a rejection.
+#
+# `app.models.sms_consent.DISCLOSURE_VERSION` is bumped whenever anything
+# below changes what somebody is agreeing to, and every consent row stores
+# the version and the full text it was shown.
+# ---------------------------------------------------------------------------
+
+SMS_OPTIN = {
+    "title": "Text updates from {church}",
+    "subtitle": (
+        "Service and event reminders, ministry updates, groups and serving, "
+        "and a note after your first visit."
+    ),
+
+    "name_heading": "Your name",
+    "first_name": "First name",
+    "last_name": "Last name",
+
+    "email_label": "Email address",
+    "email_hint": "So {church} can reach you even without texts.",
+
+    "phone_label": "Mobile number",
+    "phone_hint": "A US mobile number. Texts cannot reach a landline.",
+
+    # The standalone consent. About text messages and nothing else: no terms,
+    # no privacy policy, no giving, no event registration. Ships unchecked.
+    "consent_heading": "Text messages",
+    "consent_label": (
+        "Yes, text me. I agree to receive marketing and informational text "
+        "messages from {church} at the mobile number I entered above."
+    ),
+    "disclosure_frequency": (
+        "Message frequency varies, and is usually no more than a few "
+        "messages a month."
+    ),
+    "disclosure_rates": "Message and data rates may apply.",
+    "disclosure_stop": (
+        "Reply STOP to any message to opt out, and you will get one "
+        "confirmation and then nothing further. Reply HELP for help."
+    ),
+    "disclosure_optional": (
+        "This is optional. You can attend, serve, give, and register for "
+        "events without agreeing to text messages, and you can submit this "
+        "form without checking the box."
+    ),
+
+    "care_heading": "Questions about text messages",
+    "care_body": "Contact {church} at {phone} or {email}.",
+
+    # Links, not consent. Deliberately below the checkbox and deliberately
+    # not part of its label.
+    "terms_link": "Messaging terms",
+    "privacy_link": "Privacy policy",
+
+    "submit": "Sign me up",
+
+    "optional_note": (
+        "Not ready for texts? Leave the box unchecked and {church} will keep "
+        "you on email only."
+    ),
+
+    # What a submission can be turned away for. Each one names the fix,
+    # because a public form that says "invalid input" is a form somebody
+    # abandons.
+    "need_name": "Please give your first and last name.",
+    "need_something": (
+        "Please give an email address, or a mobile number with the text "
+        "message box checked."
+    ),
+    "bad_email": "That email address does not look right.",
+    "bad_phone": (
+        "That does not look like a US mobile number. Ten digits, including "
+        "the area code."
+    ),
+    "phone_without_consent": (
+        "To be texted, check the text message box as well. Without it, your "
+        "number is only kept so {church} can reach you."
+    ),
+    "already": (
+        "That number is already signed up for texts from {church}. Nothing "
+        "to do."
+    ),
+    "too_fast": "That one is already on its way. Give it a moment.",
+    "not_ready": (
+        "{church} has not finished setting up text messages yet. Please "
+        "check back, or get in touch through the help page."
+    ),
+
+    "sent_heading": "You are signed up",
+    "sent_texts": (
+        "You will start getting text messages from {church}. Reply STOP to "
+        "any of them to opt out, or HELP for help."
+    ),
+    "sent_email_only": (
+        "Thank you. {church} has your details. You did not sign up for text "
+        "messages, so you will not get any."
+    ),
+    "sent_again": "Sign somebody else up",
+}
+
+
+# ---------------------------------------------------------------------------
+# The messaging terms page
+#
+# Its own page, separate from the privacy policy, because carriers want the
+# programme's terms reachable from the opt-in form as their own document.
+# Everything here is required content for a registered messaging campaign.
+# ---------------------------------------------------------------------------
+
+MESSAGING_TERMS = {
+    "title": "{church} text message terms",
+
+    "programme_heading": "What this is",
+    "programme": (
+        "{church} sends marketing and informational text messages to people "
+        "who have agreed to receive them. Messages may include service and "
+        "event reminders, ministry updates, group and serving information, "
+        "and follow-up after a visit."
+    ),
+
+    "optin_heading": "How you join",
+    "optin": (
+        "You join by checking the text message box on the sign-up page and "
+        "entering your mobile number, or by texting a keyword to the "
+        "church's number. {church} does not add a number from a phone call, "
+        "from a bought list, or because the number was given for another "
+        "reason."
+    ),
+    "optin_optional": (
+        "Agreeing to text messages is not a condition of any purchase, gift, "
+        "or participation in anything {church} offers."
+    ),
+
+    "frequency_heading": "How often, and what it costs",
+    "frequency": (
+        "Message frequency varies, and is usually no more than a few "
+        "messages a month. Message and data rates may apply."
+    ),
+
+    "stop_heading": "How to stop",
+    "stop": (
+        "Reply STOP to any message to opt out. You will receive one "
+        "confirmation message and then no further messages unless you opt "
+        "in again. STOPALL, UNSUBSCRIBE, OPTOUT, CANCEL, END, REVOKE and "
+        "QUIT all work the same way."
+    ),
+    "help": "Reply HELP for help, or use the contact details below.",
+
+    "carrier_heading": "Carriers",
+    "carrier": (
+        "Mobile carriers are not liable for delayed or undelivered messages."
+    ),
+
+    "sharing_heading": "Your number",
+    "sharing": (
+        "No mobile information, including phone numbers and text message "
+        "consent, is shared with or sold to third parties or affiliates for "
+        "marketing or promotional purposes. Phone numbers and consent "
+        "records are shared only with the service providers that deliver the "
+        "messages on the church's behalf, and those providers may use the "
+        "information only to provide that service."
+    ),
+
+    "contact_heading": "Contact",
+    "contact": "Contact {church} at {phone} or {email}.",
+
+    "privacy_link": "Privacy policy",
+    "optin_link": "Sign up for text messages",
+}
+
+
+# ---------------------------------------------------------------------------
+# The text messaging settings row
+#
+# Two fields, both required by a carrier before a church may send marketing
+# texts at all. Nothing is seeded: these are the church's own phone and
+# address, and a placeholder would make the opt-in page look compliant while
+# giving a member nobody to call.
+# ---------------------------------------------------------------------------
+
+SMS_SETTINGS = {
+    "heading": "Text messages",
+    "sub_on": "Opt-in page open at {path}",
+    "sub_off": "Needs a contact phone and address before it can open",
+    "pill_on": "Open",
+    "pill_off": "Not open",
+
+    "intro": (
+        "Carriers require a way to reach a person at the church about text "
+        "messages, and both of these appear on the public opt-in page. "
+        "Until they are filled in, the page refuses sign-ups rather than "
+        "collecting consent the church cannot defend at review."
+    ),
+
+    "phone_label": "Contact phone for text message questions",
+    "phone_hint": (
+        "The number somebody can call about texts. Shown on the opt-in page "
+        "and in the messaging terms."
+    ),
+    "email_label": "Contact email for text message questions",
+    "email_hint": "Shown in the same two places.",
+
+    "save": "Save",
+    "saved": "Saved. The opt-in page is open.",
+    "incomplete": (
+        "Saved, but the opt-in page stays closed until both a phone and an "
+        "email are filled in."
+    ),
+
+    "optin_link": "Open the opt-in page",
+    "terms_link": "Open the messaging terms",
+    "link_hint": (
+        "The opt-in page address is what a carrier asks for when it wants "
+        "the opt-in example. Send them the full address, not the privacy "
+        "policy."
+    ),
+
+    "consents_heading": "Who has agreed",
+    "consents_none": "Nobody has signed up for texts yet.",
+    "consents_count": "{n} live, {revoked} opted out.",
+}

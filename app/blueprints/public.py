@@ -25,7 +25,8 @@ from flask import (
     url_for,
 )
 
-from app.content import ACCOUNT, COMMUNITY, PRIVACY, SUPPORT, WELCOME
+from app.content import (ACCOUNT, COMMUNITY, MESSAGING_TERMS, PRIVACY,
+                         SMS_OPTIN, SUPPORT, WELCOME)
 from app.models.guest import HEARD_CHOICES, HEARD_LABELS
 
 bp = Blueprint("public", __name__)
@@ -251,3 +252,111 @@ def request_account_submit():
     db.session.commit()
     session[ACCOUNT_RECENT_KEY] = now
     return _account_page(sent=True)
+
+
+# ---------------------------------------------------------------------------
+# Text message opt-in
+#
+# **Why this is its own page.** Twilio rejected Journey's campaign on
+# 2026-12-09 because the URL submitted as the opt-in example was the privacy
+# policy. A reviewer has to be able to open one URL and see the form a person
+# actually fills in: the church's name, a visible phone field, and a
+# standalone consent checkbox that is not bundled with terms or a policy and
+# is not required to submit.
+#
+# This is that URL. Three properties are load-bearing and each one is a
+# rejection if it breaks:
+#
+#   1. The consent box ships unchecked. A pre-ticked box is not express
+#      written consent, and a reviewer looks for this first.
+#   2. The form submits without it. `submit` returns a result with no
+#      consent row, the page says so, and that is a success. Optionality
+#      a reviewer can test is the whole point.
+#   3. The box is about text messages and nothing else. No terms, no privacy
+#      policy, no event registration sharing the same checkbox.
+#
+# Same three door defences as the connect card, and the same reason: a form
+# on the open internet. Shared rather than reinvented.
+# ---------------------------------------------------------------------------
+
+SMS_RECENT_KEY = "sms_optin_at"
+
+
+def _sms_page(error=None, sent=False, took_texts=False):
+    return render_template(
+        "public/sms_optin.html",
+        church=g.church,
+        content=SMS_OPTIN,
+        trap=TRAP_FIELD,
+        error=error,
+        sent=sent,
+        took_texts=took_texts,
+        ready=g.church.sms_optin_ready,
+        values=request.form if request.method == "POST" else None,
+    )
+
+
+@bp.get("/text-updates/")
+def sms_optin():
+    """The URL a church gives its carrier as the opt-in example."""
+    return _sms_page()
+
+
+@bp.post("/text-updates/")
+def sms_optin_submit():
+    from app.extensions import db
+    from app import sms_consent
+
+    if (request.form.get(TRAP_FIELD) or "").strip():
+        return _sms_page(sent=True)
+
+    # Refused rather than collected. Consent gathered on a page that cannot
+    # show a customer care contact is consent the church cannot defend at
+    # review, and a row asserting permission nobody can act on is worse than
+    # an empty table.
+    if not g.church.sms_optin_ready:
+        return _sms_page(
+            error=SMS_OPTIN["not_ready"].format(church=g.church.name))
+
+    now = datetime.now(timezone.utc).timestamp()
+    last = session.get(SMS_RECENT_KEY)
+    if last is not None and now - last < COOLDOWN_SECONDS:
+        return _sms_page(error=SMS_OPTIN["too_fast"])
+
+    try:
+        result = sms_consent.submit(
+            g.church,
+            first_name=request.form.get("first_name", ""),
+            last_name=request.form.get("last_name", ""),
+            email=request.form.get("email", ""),
+            phone=request.form.get("phone", ""),
+            wants_texts=bool(request.form.get("wants_texts")),
+            # The evidence a carrier audit asks for. Taken here rather than
+            # in the logic layer, because only the request knows them.
+            ip=request.headers.get("X-Forwarded-For", request.remote_addr),
+            user_agent=request.headers.get("User-Agent"),
+        )
+    except sms_consent.OptInRefused as refused:
+        return _sms_page(
+            error=SMS_OPTIN[refused.reason].format(church=g.church.name))
+
+    db.session.commit()
+    session[SMS_RECENT_KEY] = now
+    return _sms_page(sent=True, took_texts=result.took_texts)
+
+
+@bp.get("/messaging-terms/")
+def messaging_terms():
+    """The programme's terms, as their own document.
+
+    Separate from the privacy policy on purpose. A carrier wants the
+    messaging terms reachable from the opt-in form as a document of their
+    own, and the rejection notice was explicit that consent must not be
+    bundled with either this or the policy. Linked below the checkbox rather
+    than inside its label.
+    """
+    return render_template(
+        "public/messaging_terms.html",
+        church=g.church,
+        content=MESSAGING_TERMS,
+    )

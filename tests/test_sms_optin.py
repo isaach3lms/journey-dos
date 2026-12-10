@@ -213,6 +213,23 @@ class TestWhatTheReviewerChecks:
                             "donat", "register", "agree to the"):
                 assert bundled not in label, f"{key}: {bundled}"
 
+    def test_the_boxes_use_the_carrier_s_own_two_words(self, client,
+                                                       open_church):
+        """"Promotional" and "Informational", not a friendlier rewording.
+
+        A reviewer holds the Use Case Category and Summary next to this
+        page. Headings like "Invitations and promotions" make them
+        translate between two vocabularies to decide whether the page
+        matches the registration, and the 2026-12-10 denial was a mismatch
+        between exactly those fields.
+        """
+        page = client.get("/text-updates/", headers=H).data.decode()
+
+        assert SMS_OPTIN["promo_legend"] == "Promotional"
+        assert SMS_OPTIN["info_legend"] == "Informational"
+        assert ">Promotional</legend>" in page
+        assert ">Informational</legend>" in page
+
     def test_neither_label_describes_the_other_message_type(self):
         """The 2026-12-10 rejection, in one assertion.
 
@@ -947,8 +964,8 @@ class TestTheSettingsRow:
         after = staff.get("/settings/?open=text-messages",
                           headers=H).data.decode()
 
-        assert "0 signed up for invitations" in after
-        assert "1 for reminders" in after
+        assert "0 signed up for promotional" in after
+        assert "1 for informational" in after
 
     def test_the_row_flags_people_on_the_retired_consent(
             self, staff, open_church, db):

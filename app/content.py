@@ -5056,21 +5056,20 @@ SMS_OPTIN = {
         "Two separate choices. Take one, both, or neither."
     ),
 
-    "promo_legend": "Invitations and promotions",
+    "promo_legend": "Promotional",
     "promo_label": (
-        "Yes, send me invitations. I agree to receive marketing and "
-        "promotional text messages from {church} at the mobile number I "
-        "entered above."
+        "Yes. I agree to receive marketing and promotional text messages "
+        "from {church} at the mobile number I entered above."
     ),
     "promo_says": (
         "Invitations to services and events, ministry and serving "
         "opportunities, and giving campaigns."
     ),
 
-    "info_legend": "Reminders and replies",
+    "info_legend": "Informational",
     "info_label": (
-        "Yes, send me reminders. I agree to receive informational text "
-        "messages from {church} at the mobile number I entered above."
+        "Yes. I agree to receive informational text messages from {church} "
+        "at the mobile number I entered above."
     ),
     "info_says": (
         "Reminders for things you signed up for, schedule changes for your "
@@ -5140,8 +5139,8 @@ SMS_OPTIN = {
     # Names back what they actually chose, rather than "you are signed up
     # for texts". Somebody who took reminders and declined invitations has
     # to be able to see that it landed that way.
-    "sent_promo": "Invitations and promotions.",
-    "sent_info": "Reminders and replies.",
+    "sent_promo": "Promotional messages.",
+    "sent_info": "Informational messages.",
     "sent_texts": (
         "You will start getting these text messages from {church}. Reply "
         "STOP to any of them to opt out, or HELP for help."
@@ -5175,12 +5174,12 @@ MESSAGING_TERMS = {
         "can join one, both, or neither, and leaving one does not leave the "
         "other."
     ),
-    "promo_heading": "Invitations and promotions",
+    "promo_heading": "Promotional messages",
     "promo_body": (
         "Marketing and promotional messages: invitations to services and "
         "events, ministry and serving opportunities, and giving campaigns."
     ),
-    "info_heading": "Reminders and replies",
+    "info_heading": "Informational messages",
     "info_body": (
         "Informational messages: reminders for things you signed up for, "
         "schedule changes for your group or serving team, and a reply after "
@@ -5263,10 +5262,11 @@ SMS_SETTINGS = {
         "collecting consent the church cannot defend at review."
     ),
     "two_programmes": (
-        "The opt-in page offers two separate choices, invitations and "
-        "reminders, each with its own checkbox. Somebody who took one has "
-        "not agreed to the other, and nothing will send against a consent "
-        "it does not hold."
+        "The opt-in page offers two separate choices, promotional and "
+        "informational, each with its own checkbox. The two words are the "
+        "carrier's, not ours, so the page and the campaign registration "
+        "read the same. Somebody who took one has not agreed to the other, "
+        "and nothing will send against a consent it does not hold."
     ),
 
     "phone_label": "Contact phone for text message questions",
@@ -5295,7 +5295,7 @@ SMS_SETTINGS = {
     "consents_heading": "Who has agreed",
     "consents_none": "Nobody has signed up for texts yet.",
     "consents_count": (
-        "{promo} signed up for invitations, {info} for reminders, "
+        "{promo} signed up for promotional, {info} for informational, "
         "{revoked} opted out."
     ),
     "consents_retired": (

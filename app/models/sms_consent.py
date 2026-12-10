@@ -83,8 +83,8 @@ PROGRAM_LEGACY_BUNDLED = "church_updates"
 PROGRAMS = (PROGRAM_PROMOTIONAL, PROGRAM_INFORMATIONAL)
 
 PROGRAM_LABELS = {
-    PROGRAM_PROMOTIONAL: "Invitations and promotions",
-    PROGRAM_INFORMATIONAL: "Reminders and replies",
+    PROGRAM_PROMOTIONAL: "Promotional",
+    PROGRAM_INFORMATIONAL: "Informational",
     PROGRAM_LEGACY_BUNDLED: "Bundled consent (retired)",
 }
 

@@ -603,6 +603,7 @@
     </summary>
     <div class="setbd">
       <p class="muted small">{{ sms.intro }}</p>
+      <p class="muted small">{{ sms.two_programmes }}</p>
 
       <form method="post" action="{{ url_for('settings.save_sms_contact') }}">
         {{ csrf_field() }}
@@ -633,10 +634,18 @@
       <p class="muted small">{{ sms.link_hint }}</p>
 
       <h3>{{ sms.consents_heading }}</h3>
-      {% if sms_live or sms_revoked %}
-        <p class="muted small">{{ sms.consents_count.format(n=sms_live, revoked=sms_revoked) }}</p>
+      {% if sms_counts.any %}
+        <p class="muted small">{{ sms.consents_count.format(
+             promo=sms_counts.live.promotional,
+             info=sms_counts.live.informational,
+             revoked=sms_counts.revoked) }}</p>
       {% else %}
         <p class="muted small">{{ sms.consents_none }}</p>
+      {% endif %}
+      {# Only when there are any. A permanent "0 need asking again" is
+         noise on a row staff open to check something else. #}
+      {% if sms_counts.retired %}
+        <p class="muted small">{{ sms.consents_retired.format(n=sms_counts.retired) }}</p>
       {% endif %}
     </div>
   </details>

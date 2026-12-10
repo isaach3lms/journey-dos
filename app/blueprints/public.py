@@ -282,7 +282,7 @@ def request_account_submit():
 SMS_RECENT_KEY = "sms_optin_at"
 
 
-def _sms_page(error=None, sent=False, took_texts=False):
+def _sms_page(error=None, sent=False, took_programs=()):
     return render_template(
         "public/sms_optin.html",
         church=g.church,
@@ -290,7 +290,8 @@ def _sms_page(error=None, sent=False, took_texts=False):
         trap=TRAP_FIELD,
         error=error,
         sent=sent,
-        took_texts=took_texts,
+        took_texts=bool(took_programs),
+        took_programs=took_programs,
         ready=g.church.sms_optin_ready,
         values=request.form if request.method == "POST" else None,
     )
@@ -330,7 +331,11 @@ def sms_optin_submit():
             last_name=request.form.get("last_name", ""),
             email=request.form.get("email", ""),
             phone=request.form.get("phone", ""),
-            wants_texts=bool(request.form.get("wants_texts")),
+            # Two independent boxes. Read separately, never folded into
+            # one flag: the whole 2026-12-10 rejection was about a single
+            # consent covering both message types.
+            wants_promotional=bool(request.form.get("wants_promotional")),
+            wants_informational=bool(request.form.get("wants_informational")),
             # The evidence a carrier audit asks for. Taken here rather than
             # in the logic layer, because only the request knows them.
             ip=request.headers.get("X-Forwarded-For", request.remote_addr),
@@ -342,7 +347,7 @@ def sms_optin_submit():
 
     db.session.commit()
     session[SMS_RECENT_KEY] = now
-    return _sms_page(sent=True, took_texts=result.took_texts)
+    return _sms_page(sent=True, took_programs=result.programs)
 
 
 @bp.get("/messaging-terms/")

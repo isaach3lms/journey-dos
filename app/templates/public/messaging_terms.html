@@ -14,6 +14,15 @@
   <h2 class="policyh">{{ content.programme_heading }}</h2>
   <p>{{ content.programme.format(church=church.name) }}</p>
 
+  {# Same order as the two checkboxes on the opt-in page, and neither
+     description mentions the other's message type. A reviewer reads these
+     two documents against each other. #}
+  <h3>{{ content.promo_heading }}</h3>
+  <p>{{ content.promo_body }}</p>
+
+  <h3>{{ content.info_heading }}</h3>
+  <p>{{ content.info_body }}</p>
+
   <h2 class="policyh">{{ content.optin_heading }}</h2>
   <p>{{ content.optin.format(church=church.name) }}</p>
   <p>{{ content.optin_optional.format(church=church.name) }}</p>

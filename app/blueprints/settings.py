@@ -68,29 +68,40 @@ ROWS = (
 )
 
 
-def _sms_counts(church_id: int) -> tuple[int, int]:
-    """How many numbers may be texted, and how many opted out.
+def _sms_counts(church_id: int) -> dict:
+    """What the two programmes hold, for the settings row.
 
-    Shown on the settings row because the only other way to know whether the
-    opt-in page is working is to fill it in yourself. Two cheap counts rather
-    than a list: staff want to know it is collecting, and the roster is where
-    individual people belong.
+    Per programme since 2026-12-10, because the two are separate agreements
+    and a single total would hide the case that matters: plenty of people
+    on reminders and nobody on invitations means the promotional box is not
+    being ticked, which is worth knowing before a campaign goes out against
+    a list that does not exist.
+
+    `retired` counts rows taken under the old single checkbox. They are not
+    consent for either programme and nothing will send against them, so the
+    number is shown to tell staff how many people need asking again.
     """
-    from app.models import SmsConsent
+    from app.models import PROGRAM_LEGACY_BUNDLED, PROGRAMS, SmsConsent
 
-    live = db.session.scalar(
-        db.select(db.func.count(SmsConsent.id)).where(
-            SmsConsent.church_id == church_id,
+    def count(**where):
+        return db.session.scalar(
+            db.select(db.func.count(SmsConsent.id)).where(
+                SmsConsent.church_id == church_id, *where.pop("clauses"))
+        ) or 0
+
+    out = {"live": {}, "revoked": 0, "retired": 0}
+    for program in PROGRAMS:
+        out["live"][program] = count(clauses=[
+            SmsConsent.program == program,
             SmsConsent.revoked_at.is_(None),
-        )
-    ) or 0
-    revoked = db.session.scalar(
-        db.select(db.func.count(SmsConsent.id)).where(
-            SmsConsent.church_id == church_id,
-            SmsConsent.revoked_at.is_not(None),
-        )
-    ) or 0
-    return live, revoked
+        ])
+    out["revoked"] = count(clauses=[SmsConsent.revoked_at.is_not(None)])
+    out["retired"] = count(clauses=[
+        SmsConsent.program == PROGRAM_LEGACY_BUNDLED,
+        SmsConsent.revoked_at.is_(None),
+    ])
+    out["any"] = bool(sum(out["live"].values()) or out["revoked"])
+    return out
 
 
 def _back(row: str):
@@ -154,8 +165,7 @@ def index():  # noqa: C901
         metrics=METRICS,
         android=ANDROID,
         sms=SMS_SETTINGS,
-        sms_live=_sms_counts(g.church.id)[0],
-        sms_revoked=_sms_counts(g.church.id)[1],
+        sms_counts=_sms_counts(g.church.id),
         timezones=COMMON_TIMEZONES,
         # What the church actually runs on. A blank column is not "None"
         # on screen, it is the fallback the rest of the app already uses.

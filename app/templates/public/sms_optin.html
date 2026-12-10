@@ -26,6 +26,13 @@
     <h1>{{ content.sent_heading }}</h1>
     {% if took_texts %}
       <p class="lede">{{ content.sent_texts.format(church=church.name) }}</p>
+      {# Named back rather than summarised. Somebody who took reminders and
+         declined invitations has to see that it landed that way, and a
+         reviewer testing one box at a time has to see the page agree. #}
+      <ul class="tookwhat">
+        {% if 'promotional' in took_programs %}<li>{{ content.sent_promo }}</li>{% endif %}
+        {% if 'informational' in took_programs %}<li>{{ content.sent_info }}</li>{% endif %}
+      </ul>
     {% else %}
       {# Submitting without the box is a success. Saying so in as many words
          is what makes the optionality real to the person, and testable by
@@ -83,24 +90,53 @@
              value="{{ values.phone if values else '' }}">
       <p class="fieldhint">{{ content.phone_hint }}</p>
 
-      {# The standalone consent. One checkbox, unchecked, about texts only.
-         No `checked` attribute here under any circumstances, including when
-         re-rendering after an error: a box that comes back ticked because
-         the person ticked it is defensible, a box ticked by default is not,
-         and keeping the two apart is not worth the risk on this page. #}
+      {# Two consents, two fieldsets, two checkboxes.
+
+         Twilio denied the toll free number on 2026-12-10 for "a single
+         consent mechanism to cover multiple messaging use cases". A
+         reviewer now has to see two boxes that can be ticked independently,
+         each describing only its own message type.
+
+         Rules, each one a rejection if broken:
+           - Neither box carries `checked`, ever, including when
+             re-rendering after an error.
+           - Neither carries `required`. The form submits with neither.
+           - Neither label mentions the other's message type, and neither
+             mentions the terms or the privacy policy.
+           - Ticking one must not tick or imply the other. No shared name,
+             no radio group, no "select all". #}
+      <h2 class="consenth">{{ content.consent_heading }}</h2>
+      <p class="fieldhint">{{ content.consent_intro }}</p>
+
       <fieldset class="consent">
-        <legend>{{ content.consent_heading }}</legend>
-
+        <legend>{{ content.promo_legend }}</legend>
         <label class="check">
-          <input type="checkbox" id="wants_texts" name="wants_texts" value="1">
-          <span>{{ content.consent_label.format(church=church.name) }}</span>
+          <input type="checkbox" id="wants_promotional"
+                 name="wants_promotional" value="1">
+          <span>{{ content.promo_label.format(church=church.name) }}</span>
         </label>
+        <p class="fieldhint">{{ content.promo_says }}</p>
+      </fieldset>
 
+      <fieldset class="consent">
+        <legend>{{ content.info_legend }}</legend>
+        <label class="check">
+          <input type="checkbox" id="wants_informational"
+                 name="wants_informational" value="1">
+          <span>{{ content.info_label.format(church=church.name) }}</span>
+        </label>
+        <p class="fieldhint">{{ content.info_says }}</p>
+      </fieldset>
+
+      {# Shared delivery terms, below both. These are not the consent, so
+         showing them once is allowed and keeps each label above about one
+         message type. #}
+      <div class="consentterms">
         <p class="fieldhint">{{ content.disclosure_frequency }}</p>
         <p class="fieldhint">{{ content.disclosure_rates }}</p>
         <p class="fieldhint">{{ content.disclosure_stop }}</p>
         <p class="fieldhint">{{ content.disclosure_optional }}</p>
-      </fieldset>
+      </div>
 
       <p class="fieldhint">{{ content.optional_note.format(church=church.name) }}</p>
 

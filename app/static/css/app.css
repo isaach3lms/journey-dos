@@ -2749,6 +2749,17 @@ a.tvalue.link:hover{color:var(--accent);text-decoration-color:var(--accent)}
    your number with your group leader" and the wrong one for the terms of a
    messaging programme. */
 .consent .fieldhint{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+/* Two consent boxes now, stacked. Tighter between them than the 20px a
+   single block used, so they read as a pair of choices rather than two
+   unrelated sections, while the border still keeps each one visibly its
+   own agreement. */
+.consent + .consent{margin-top:10px}
+.consenth{font-size:15px;margin:22px 0 2px}
+/* The shared delivery terms sit under both, indented slightly so they
+   clearly belong to the pair rather than to the second box alone. */
+.consentterms{margin:12px 2px 4px}
+.tookwhat{margin:4px 0 16px 18px}
+.tookwhat li{margin:2px 0}
 /* `display:block` matters more than it looks. An inline-block textarea sits
    on a text baseline, which leaves a strip of whitespace under it, so the
    hint below a textarea sat noticeably lower than the same hint below an

@@ -28,7 +28,13 @@ import pytest
 from app.content import MESSAGING_TERMS, SMS_OPTIN
 from app.extensions import db as _db
 from app.models import Church, Person, SmsConsent, to_e164
-from app.models.sms_consent import DISCLOSURE_VERSION, SOURCE_WEB_FORM
+from app.models.sms_consent import (
+    DISCLOSURE_VERSION,
+    PROGRAM_INFORMATIONAL,
+    PROGRAM_LEGACY_BUNDLED,
+    PROGRAM_PROMOTIONAL,
+    SOURCE_WEB_FORM,
+)
 from tests.conftest import JOURNEY_HOST
 
 H = {"Host": JOURNEY_HOST}
@@ -38,7 +44,8 @@ GOOD = {
     "last_name": "Reyes",
     "email": "camila@example.com",
     "phone": "(573) 555-4085",
-    "wants_texts": "1",
+    "wants_promotional": "1",
+    "wants_informational": "1",
 }
 
 
@@ -60,6 +67,23 @@ def open_church(db):
     church.sms_support_email = "office@journeychurchsemo.com"
     db.session.commit()
     return church
+
+
+def box_markup(page: str, field: str) -> str:
+    """The markup around one checkbox, for asserting what is not on it.
+
+    `checked` and `required` are both attributes a behavioural test cannot
+    see: one is restored by re-rendering, the other is enforced only by a
+    browser. Both are rejections, so both are checked on the markup.
+    """
+    at = page.index(f'name="{field}"')
+    return page[at - 160:at + 160]
+
+
+def fieldsets(page: str) -> list[str]:
+    import re
+
+    return re.findall(r"<fieldset.*?</fieldset>", page, re.S)
 
 
 def again(client):
@@ -91,6 +115,23 @@ def consents(db):
     return db.session.scalars(db.select(SmsConsent)).all()
 
 
+def row_for(db, program):
+    """The one consent row for a programme. Asserts there is exactly one.
+
+    A submission writes two rows now, so reaching for `consents(db)[0]`
+    silently tests whichever the database happened to return first.
+    """
+    rows = [c for c in consents(db) if c.program == program]
+    assert len(rows) == 1, f"{len(rows)} rows for {program}"
+    return rows[0]
+
+
+def allowed(church_id, program, phone="573-555-4085"):
+    from app import sms_consent
+
+    return sms_consent.is_allowed(church_id, phone, program)
+
+
 class TestWhatTheReviewerChecks:
     """One test per line of the 2026-12-09 rejection notice.
 
@@ -107,7 +148,8 @@ class TestWhatTheReviewerChecks:
 
         assert '<form method="post"' in page
         assert 'name="phone"' in page
-        assert 'name="wants_texts"' in page
+        assert 'name="wants_promotional"' in page
+        assert 'name="wants_informational"' in page
 
     def test_the_phone_field_is_visible_without_interacting(
             self, client, open_church):
@@ -123,16 +165,18 @@ class TestWhatTheReviewerChecks:
         assert "hidden" not in field
         assert "<details" not in page
 
-    def test_the_consent_box_is_not_pre_ticked(self, client, open_church):
+    def test_neither_consent_box_is_pre_ticked(self, client, open_church):
         """A pre-ticked box is not express written consent, and it is the
-        first thing a reviewer looks for."""
+        first thing a reviewer looks for. Both, because the 2026-12-10
+        rejection split one box into two and a loop is what stops the
+        second one being added without this guarantee."""
         page = client.get("/text-updates/", headers=H).data.decode()
-        box = page[page.index('name="wants_texts"') - 120:
-                   page.index('name="wants_texts"') + 120]
 
-        assert "checked" not in box
+        for field in ("wants_promotional", "wants_informational"):
+            box = box_markup(page, field)
+            assert "checked" not in box, field
 
-    def test_the_consent_box_is_not_required(self, client, open_church):
+    def test_neither_consent_box_is_required(self, client, open_church):
         """"Completely optional rather than required to submit the form."
 
         On the markup rather than by posting, because `required` is enforced
@@ -141,35 +185,55 @@ class TestWhatTheReviewerChecks:
         review for exactly the reason it was rejected.
         """
         page = client.get("/text-updates/", headers=H).data.decode()
-        box = page[page.index('name="wants_texts"') - 120:
-                   page.index('name="wants_texts"') + 120]
 
-        assert "required" not in box
+        for field in ("wants_promotional", "wants_informational"):
+            assert "required" not in box_markup(page, field), field
 
-    def test_it_stays_unticked_after_a_refused_submission(
+    def test_they_stay_unticked_after_a_refused_submission(
             self, client, open_church):
         """Re-rendering a form usually restores what somebody typed, which is
-        right for every other field and wrong for this one. A box that comes
+        right for every other field and wrong for these two. A box that comes
         back ticked is indistinguishable, to a reviewer, from one ticked by
         default."""
         page = post(client, first_name="").data.decode()
-        box = page[page.index('name="wants_texts"') - 120:
-                   page.index('name="wants_texts"') + 120]
 
-        assert "checked" not in box
+        for field in ("wants_promotional", "wants_informational"):
+            assert "checked" not in box_markup(page, field), field
 
-    def test_consent_is_about_texts_and_nothing_else(self, client, open_church):
+    def test_each_label_is_about_texts_and_nothing_else(self):
         """"Bundling consent with Terms of Service or a Privacy Policy does
         not meet carrier requirements."
 
-        The label names text messages and the church. It must not also be
+        Each label names text messages and the church. Neither may also be
         agreeing to the terms, the policy, or anything transactional."""
-        label = SMS_OPTIN["consent_label"].lower()
+        for key in ("promo_label", "info_label"):
+            label = SMS_OPTIN[key].lower()
+            assert "text messages" in label, key
+            for bundled in ("terms", "privacy", "policy", "purchase",
+                            "donat", "register", "agree to the"):
+                assert bundled not in label, f"{key}: {bundled}"
 
-        assert "text messages" in label
-        for bundled in ("terms", "privacy", "policy", "purchase", "donat",
-                        "register", "agree to the"):
-            assert bundled not in label, bundled
+    def test_neither_label_describes_the_other_message_type(self):
+        """The 2026-12-10 rejection, in one assertion.
+
+            "If you only plan to send promotional content, the opt-in must
+             not reference informational messages (and vice versa)."
+
+        A reviewer reads each checkbox on its own. A promotional label that
+        mentions reminders is a single consent covering two use cases again,
+        however many boxes are on the page.
+        """
+        promo = (SMS_OPTIN["promo_label"] + " " + SMS_OPTIN["promo_says"]).lower()
+        info = (SMS_OPTIN["info_label"] + " " + SMS_OPTIN["info_says"]).lower()
+
+        assert "marketing" in promo and "promotional" in promo
+        for leaked in ("reminder", "informational", "schedule change"):
+            assert leaked not in promo, f"promotional label says {leaked}"
+
+        assert "informational" in info
+        for leaked in ("promotion", "marketing", "invitation",
+                       "giving campaign"):
+            assert leaked not in info, f"informational label says {leaked}"
 
     def test_the_links_are_outside_the_consent_fieldset(
             self, client, open_church):
@@ -177,18 +241,18 @@ class TestWhatTheReviewerChecks:
         the form rather than inside the checkbox's own block. Same
         requirement as the test above, enforced on the markup."""
         page = client.get("/text-updates/", headers=H).data.decode()
-        block = page[page.index("<fieldset"):page.index("</fieldset>")]
-
-        assert 'name="wants_texts"' in block
-        assert "messaging-terms" not in block
-        assert "privacy" not in block
+        for block in fieldsets(page):
+            assert "wants_" in block
+            assert "messaging-terms" not in block
+            assert "privacy" not in block
 
     def test_the_form_submits_without_consent(self, client, open_church, db):
         """"Completely optional rather than required to submit the form."
 
         The property a reviewer tests by submitting without ticking. It has
         to succeed, and it has to write no consent row."""
-        response = post(client, wants_texts=None)
+        response = post(client, wants_promotional=None,
+                        wants_informational=None)
 
         assert response.status_code == 200
         assert SMS_OPTIN["sent_heading"].encode() in response.data
@@ -198,9 +262,26 @@ class TestWhatTheReviewerChecks:
             self, client, open_church):
         """A success page that says "you are signed up" after somebody
         declined texts is what makes optionality look fake."""
-        page = post(client, wants_texts=None).data.decode()
+        page = post(client, wants_promotional=None,
+                    wants_informational=None).data.decode()
 
         assert "not sign up for text messages" in page
+
+    def test_nothing_on_the_page_describes_one_blended_programme(
+            self, client, open_church):
+        """The page heading and subtitle are read before the checkboxes.
+
+        The subtitle used to list reminders and ministry updates together,
+        which at the top of a page offering two separate choices reads as
+        one programme described twice. A reviewer skimming top to bottom
+        would see the bundling the 2026-12-10 notice refused before ever
+        reaching the two boxes.
+        """
+        page = client.get("/text-updates/", headers=H).data.decode()
+        above = page[:page.index(SMS_OPTIN["consent_heading"])]
+
+        for blended in ("marketing and informational", "reminders, ministry"):
+            assert blended not in above, blended
 
     def test_the_church_name_is_on_the_page(self, client, open_church):
         """"Complete and clearly branded with the church's name." A page
@@ -216,12 +297,17 @@ class TestWhatTheReviewerChecks:
         counted, so removing one fails with the name of what went."""
         page = client.get("/text-updates/", headers=H).data.decode()
 
-        assert "marketing and informational text messages" in page
+        # Per box since 2026-12-10. One line naming both message types is
+        # the bundled consent the carrier refused, so the page must carry
+        # each kind separately and never the pair in one phrase.
+        assert "marketing and promotional text messages" in page
+        assert "informational text messages" in page
+        assert "marketing and informational" not in page
         assert "Message frequency varies" in page
         assert "Message and data rates may apply" in page
         assert "Reply STOP" in page
         assert "Reply HELP" in page or "HELP for help" in page
-        assert "This is optional" in page
+        assert "Both are optional" in page
 
     def test_the_rates_line_omits_standard_for_a_us_only_sender(self):
         """Twilio permits dropping "Standard" only for a sender that messages
@@ -289,52 +375,68 @@ class TestTheRecordItWrites:
 
     def test_it_stores_the_number_in_e164(self, client, open_church, db):
         post(client)
-        row = consents(db)[0]
 
-        assert row.phone_e164 == "+15735554085"
+        assert row_for(db, PROGRAM_PROMOTIONAL).phone_e164 == "+15735554085"
+        assert row_for(db, PROGRAM_INFORMATIONAL).phone_e164 == "+15735554085"
 
     def test_it_stores_when_where_and_what_they_saw(
             self, client, open_church, db):
+        """On every row. An audit asks about one agreement, so evidence on
+        only one of the two would leave the other indefensible."""
         post(client)
-        row = consents(db)[0]
 
-        assert row.consented_at is not None
-        assert row.source == SOURCE_WEB_FORM
-        assert row.disclosure_version == DISCLOSURE_VERSION
-        assert row.ip
-        assert row.user_agent
+        for row in consents(db):
+            assert row.consented_at is not None, row.program
+            assert row.source == SOURCE_WEB_FORM, row.program
+            assert row.disclosure_version == DISCLOSURE_VERSION, row.program
+            assert row.ip, row.program
+            assert row.user_agent, row.program
 
-    def test_the_stored_text_is_what_the_page_showed(
+    def test_each_row_stores_its_own_programme_wording(
             self, client, open_church, db):
-        """A copy, not a reference. The wording will change and an audit asks
-        what that person saw, so every line the page renders under the
-        checkbox has to be in the row."""
+        """A copy, not a reference, and one programme's words per row.
+
+        A record quoting both labels would prove the person was shown a
+        bundled consent, which is exactly what the carrier refused on
+        2026-12-10. So the promotional row carries the promotional label
+        and must not carry the informational one.
+        """
         page = client.get("/text-updates/", headers=H).data.decode()
         post(client)
-        stored = consents(db)[0].disclosure_text
 
-        assert "The Journey" in stored
+        promo = row_for(db, PROGRAM_PROMOTIONAL).disclosure_text
+        info = row_for(db, PROGRAM_INFORMATIONAL).disclosure_text
+
+        assert SMS_OPTIN["promo_says"] in promo
+        assert SMS_OPTIN["info_says"] not in promo
+        assert SMS_OPTIN["info_says"] in info
+        assert SMS_OPTIN["promo_says"] not in info
+
+        # The shared delivery terms belong on both, and on the page.
         for line in (SMS_OPTIN["disclosure_frequency"],
                      SMS_OPTIN["disclosure_rates"],
                      SMS_OPTIN["disclosure_stop"],
                      SMS_OPTIN["disclosure_optional"]):
-            assert line in stored, line
+            assert line in promo, line
+            assert line in info, line
             assert line in page, line
 
-    def test_it_names_the_programme(self, client, open_church, db):
-        """Consent for church updates is not consent for anything else, and a
-        row that does not say which programme proves nothing about the
+        assert "The Journey" in promo and "The Journey" in info
+
+    def test_each_row_names_its_programme(self, client, open_church, db):
+        """A row that does not say which programme proves nothing about the
         message that was sent."""
         post(client)
 
-        assert consents(db)[0].program == "church_updates"
+        assert sorted(c.program for c in consents(db)) == [
+            "informational", "promotional"]
 
     def test_it_keeps_the_name_they_gave(self, client, open_church, db):
         post(client)
-        row = consents(db)[0]
 
-        assert row.name == "Camila Reyes"
-        assert row.email == "camila@example.com"
+        for row in consents(db):
+            assert row.name == "Camila Reyes"
+            assert row.email == "camila@example.com"
 
 
 class TestGuardsNothingElseReaches:
@@ -346,24 +448,24 @@ class TestGuardsNothingElseReaches:
     a defensible consent record and a worthless one.
     """
 
-    def test_a_row_written_without_a_programme_gets_the_default(
-            self, open_church, db):
-        """`submit` always passes the programme, so the column default is
-        unreachable from the app and a mutation of it escaped. It still
-        matters: a row created any other way must not land with a blank or
-        arbitrary programme, because consent that does not name its
-        programme proves nothing about the message that was sent.
+    def test_a_row_without_a_programme_is_refused(self, open_church, db):
+        """The column had a default until 2026-12-10, when one programme
+        became two. A default would now pick one of them for a caller that
+        forgot, and a consent row naming the wrong programme is worse than
+        no row: it asserts a permission nobody gave.
         """
-        row = SmsConsent(
+        from sqlalchemy.exc import IntegrityError
+
+        _db.session.add(SmsConsent(
             church_id=open_church.id,
             phone_e164="+15735557001",
             disclosure_version=DISCLOSURE_VERSION,
             disclosure_text="whatever the page said",
-        )
-        _db.session.add(row)
-        _db.session.commit()
+        ))
 
-        assert row.program == "church_updates"
+        with pytest.raises(IntegrityError):
+            _db.session.commit()
+        _db.session.rollback()
 
     def test_revoking_twice_keeps_the_first_time(self, open_church, db):
         """Called on the row rather than through `revoke_all`, which filters
@@ -376,6 +478,7 @@ class TestGuardsNothingElseReaches:
         row = SmsConsent(
             church_id=open_church.id,
             phone_e164="+15735557001",
+            program=PROGRAM_PROMOTIONAL,
             disclosure_version=DISCLOSURE_VERSION,
             disclosure_text="whatever the page said",
         )
@@ -403,7 +506,7 @@ class TestLinkingToTheRoster:
 
         post(client)
 
-        assert consents(db)[0].person_id == person.id
+        assert {c.person_id for c in consents(db)} == {person.id}
 
     def test_an_ambiguous_match_is_left_unlinked(self, client, open_church, db):
         """Two people on the same number is a household sharing a phone.
@@ -419,7 +522,7 @@ class TestLinkingToTheRoster:
 
         post(client)
 
-        assert consents(db)[0].person_id is None
+        assert {c.person_id for c in consents(db)} == {None}
 
     def test_a_stranger_still_gets_a_consent_row(
             self, client, open_church, db):
@@ -427,10 +530,11 @@ class TestLinkingToTheRoster:
         them. Refusing until a person row exists would mean either turning
         them away or creating a half-record from a public form."""
         post(client)
-        row = consents(db)[0]
 
-        assert row.person_id is None
-        assert row.is_live
+        assert len(consents(db)) == 2
+        for row in consents(db):
+            assert row.person_id is None
+            assert row.is_live
 
 
 class TestWhatItTurnsAway:
@@ -451,7 +555,8 @@ class TestWhatItTurnsAway:
 
     def test_a_submission_with_neither_a_way_to_reach_them(
             self, client, open_church, db):
-        page = post(client, email="", phone="", wants_texts=None).data.decode()
+        page = post(client, email="", phone="", wants_promotional=None,
+                    wants_informational=None).data.decode()
 
         assert SMS_OPTIN["need_something"] in page
         assert consents(db) == []
@@ -462,14 +567,14 @@ class TestWhatItTurnsAway:
         assert SMS_OPTIN["need_name"] in page
         assert consents(db) == []
 
-    def test_a_second_agreement_for_a_number_already_signed_up(
+    def test_a_second_agreement_for_everything_already_taken(
             self, client, open_church, db):
         post(client)
         again(client)
         page = post(client, phone="+1 573 555 4085").data.decode()
 
         assert "already signed up" in page
-        assert len(consents(db)) == 1
+        assert len(consents(db)) == 2
 
     def test_two_submissions_in_a_row_are_slowed_down(
             self, client, open_church, db):
@@ -481,7 +586,7 @@ class TestWhatItTurnsAway:
         page = post(client, phone="573-555-7001").data.decode()
 
         assert SMS_OPTIN["too_fast"] in page
-        assert len(consents(db)) == 1
+        assert len(consents(db)) == 2
 
     def test_a_bot_filling_the_trap_is_answered_like_a_good_one(
             self, client, open_church, db):
@@ -522,18 +627,23 @@ class TestAChurchThatHasNotFinishedSettingUp:
 
 
 class TestOptingOut:
-    def test_a_stop_reply_revokes_it(self, client, open_church, db):
+    def test_a_stop_reply_leaves_both_programmes(
+            self, client, open_church, db):
+        """One STOP, both programmes. Somebody replying STOP is saying
+        stop, and a system that keeps texting them about invitations
+        because the opt-out was scoped to reminders is the behaviour that
+        gets a sending number blocked."""
         from app import sms_consent
 
         post(client)
         count = sms_consent.revoke_all(open_church.id, "573-555-4085")
         db.session.commit()
 
-        assert count == 1
-        assert consents(db)[0].is_live is False
-        assert sms_consent.is_allowed(open_church.id, "573-555-4085") is False
+        assert count == 2
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL) is False
+        assert allowed(open_church.id, PROGRAM_INFORMATIONAL) is False
 
-    def test_the_row_is_kept_rather_than_deleted(
+    def test_the_rows_are_kept_rather_than_deleted(
             self, client, open_church, db):
         """A revoked row is what proves a STOP was honoured. Deleting it
         destroys the evidence that the church was allowed to send for the
@@ -543,33 +653,30 @@ class TestOptingOut:
         post(client)
         sms_consent.revoke_all(open_church.id, "573-555-4085")
         db.session.commit()
-        row = consents(db)[0]
 
-        assert len(consents(db)) == 1
-        assert row.revoked_at is not None
-        assert row.revoke_reason == "reply"
-        assert row.disclosure_text
+        assert len(consents(db)) == 2
+        for row in consents(db):
+            assert row.revoked_at is not None
+            assert row.revoke_reason == "reply"
+            assert row.disclosure_text
 
     def test_a_second_stop_does_not_move_the_first_time(
             self, client, open_church, db):
-        """A person who replies STOP twice, or whose STOP arrives twice from
-        the carrier, must keep their original revocation time. The first STOP
-        is the one that matters."""
         from app import sms_consent
 
         post(client)
         sms_consent.revoke_all(open_church.id, "573-555-4085")
         db.session.commit()
-        first = consents(db)[0].revoked_at
+        first = {c.id: c.revoked_at for c in consents(db)}
 
         sms_consent.revoke_all(open_church.id, "573-555-4085")
         db.session.commit()
 
-        assert consents(db)[0].revoked_at == first
+        assert {c.id: c.revoked_at for c in consents(db)} == first
 
-    def test_opting_back_in_writes_a_new_row(self, client, open_church, db):
-        """Rather than un-revoking the old one, so the history shows the STOP
-        was honoured in between."""
+    def test_opting_back_in_writes_new_rows(self, client, open_church, db):
+        """Rather than un-revoking the old ones, so the history shows the
+        STOP was honoured in between."""
         from app import sms_consent
 
         post(client)
@@ -580,9 +687,8 @@ class TestOptingOut:
         post(client)
 
         rows = sorted(consents(db), key=lambda r: r.id)
-        assert len(rows) == 2
-        assert rows[0].is_live is False
-        assert rows[1].is_live is True
+        assert len(rows) == 4
+        assert [r.is_live for r in rows] == [False, False, True, True]
 
     @pytest.mark.parametrize("reply", [
         "STOP", "stop", "Stop.", "STOP!", " STOPALL ", "unsubscribe",
@@ -605,19 +711,143 @@ class TestOptingOut:
         assert sms_consent.is_stop_word(reply) is False, reply
 
 
-class TestBeforeEverySend:
-    """`is_allowed` is the only question a sender should ask."""
+class TestTheTwoAreIndependent:
+    """The 2026-12-10 rejection, as behaviour rather than markup.
 
-    def test_a_roster_phone_number_is_not_permission(self, open_church, db):
+        "Carrier compliance requires each distinct message type to have its
+         own separate opt-in, such as dedicated checkboxes, clearly
+         describing the types of messages users are agreeing to receive."
+
+    Two boxes that always move together are one box wearing a disguise, so
+    every combination is exercised here.
+    """
+
+    def test_reminders_without_invitations(self, client, open_church, db):
+        post(client, wants_promotional=None)
+
+        assert len(consents(db)) == 1
+        assert allowed(open_church.id, PROGRAM_INFORMATIONAL) is True
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL) is False
+
+    def test_invitations_without_reminders(self, client, open_church, db):
+        post(client, wants_informational=None)
+
+        assert len(consents(db)) == 1
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL) is True
+        assert allowed(open_church.id, PROGRAM_INFORMATIONAL) is False
+
+    def test_both(self, client, open_church, db):
+        post(client)
+
+        assert len(consents(db)) == 2
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL) is True
+        assert allowed(open_church.id, PROGRAM_INFORMATIONAL) is True
+
+    def test_neither(self, client, open_church, db):
+        post(client, wants_promotional=None, wants_informational=None)
+
+        assert consents(db) == []
+
+    def test_adding_the_second_later_is_not_turned_away(
+            self, client, open_church, db):
+        """Somebody already taking reminders who comes back for invitations
+        has to get them. A blanket "this number is already signed up" would
+        refuse a real new agreement, which is how a church ends up with a
+        promotional list of nobody."""
+        post(client, wants_promotional=None)
+        again(client)
+        post(client, wants_informational=None)
+
+        assert len(consents(db)) == 2
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL) is True
+        assert allowed(open_church.id, PROGRAM_INFORMATIONAL) is True
+
+    def test_the_page_names_back_only_what_they_took(
+            self, client, open_church):
+        page = post(client, wants_promotional=None).data.decode()
+
+        assert SMS_OPTIN["sent_info"] in page
+        assert SMS_OPTIN["sent_promo"] not in page
+
+
+class TestTheRetiredBundledConsent:
+    """Rows taken under the single checkbox, before 2026-12-10.
+
+    They were given against a label covering both message types, which is
+    the thing the carrier refused. They are not consent for either new
+    programme, and nothing may quietly promote them into one.
+    """
+
+    def _legacy(self, church, db):
+        row = SmsConsent(
+            church_id=church.id,
+            phone_e164="+15735559000",
+            program=PROGRAM_LEGACY_BUNDLED,
+            disclosure_version="2026-12-09.1",
+            disclosure_text="marketing and informational text messages",
+        )
+        db.session.add(row)
+        db.session.commit()
+        return row
+
+    def test_it_allows_nothing(self, open_church, db):
+        self._legacy(open_church, db)
+
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL,
+                       "573-555-9000") is False
+        assert allowed(open_church.id, PROGRAM_INFORMATIONAL,
+                       "573-555-9000") is False
+
+    def test_asking_about_it_by_name_is_refused(self, open_church, db):
+        """Not a programme consent can be held for, so the question itself
+        is a mistake rather than something to answer False to. A caller
+        passing a retired or misspelled programme should find out."""
         from app import sms_consent
 
+        self._legacy(open_church, db)
+
+        with pytest.raises(ValueError):
+            sms_consent.is_allowed(open_church.id, "573-555-9000",
+                                   PROGRAM_LEGACY_BUNDLED)
+
+    def test_the_row_is_kept(self, open_church, db):
+        """Deleting it would destroy the record of what the church did and
+        when. The person gets asked again instead."""
+        self._legacy(open_church, db)
+
+        assert len(consents(db)) == 1
+
+    def test_signing_up_again_is_not_blocked_by_it(
+            self, client, open_church, db):
+        self._legacy(open_church, db)
+        post(client, phone="573-555-9000")
+
+        assert len(consents(db)) == 3
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL,
+                       "573-555-9000") is True
+
+
+class TestBeforeEverySend:
+    """`is_allowed` is the only question a sender should ask, and it is
+    asked about one programme."""
+
+    def test_a_roster_phone_number_is_not_permission(self, open_church, db):
         person = Person(church_id=open_church.id, first_name="Mateo",
                         last_name="Reyes", stage="member")
         person.phone = "573-555-7001"
         db.session.add(person)
         db.session.commit()
 
-        assert sms_consent.is_allowed(open_church.id, "573-555-7001") is False
+        for program in (PROGRAM_PROMOTIONAL, PROGRAM_INFORMATIONAL):
+            assert allowed(open_church.id, program, "573-555-7001") is False
+
+    def test_consent_does_not_cross_programmes(self, client, open_church, db):
+        """The heart of the 2026-12-10 rejection. Taking reminders must
+        never answer yes to "may we send an invitation"."""
+        post(client, wants_promotional=None)
+
+        assert allowed(open_church.id, PROGRAM_INFORMATIONAL) is True
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL) is False
 
     def test_consent_does_not_cross_churches(self, client, open_church, db):
         """Multi-tenant from day one. One church's consent is not another's,
@@ -627,20 +857,23 @@ class TestBeforeEverySend:
         db.session.commit()
         post(client)
 
-        assert sms_consent_allowed(open_church.id) is True
-        assert sms_consent_allowed(other.id) is False
+        assert allowed(open_church.id, PROGRAM_PROMOTIONAL) is True
+        assert allowed(other.id, PROGRAM_PROMOTIONAL) is False
 
     def test_an_unreadable_number_is_never_allowed(self, open_church):
+        for junk in ("", "nope", "555", "+44 20 7946 0958"):
+            assert allowed(open_church.id, PROGRAM_PROMOTIONAL,
+                           junk) is False, junk
+
+    def test_a_programme_that_does_not_exist_is_refused(self, open_church):
+        """Rather than answered False. A typo in a programme name would
+        otherwise look like "nobody consented", and a sender would quietly
+        send to nobody while believing the list was empty."""
         from app import sms_consent
 
-        for junk in ("", "nope", "555", "+44 20 7946 0958"):
-            assert sms_consent.is_allowed(open_church.id, junk) is False, junk
-
-
-def sms_consent_allowed(church_id: int) -> bool:
-    from app import sms_consent
-
-    return sms_consent.is_allowed(church_id, "573-555-4085")
+        for junk in ("", "marketing", "church_updates", "Promotional"):
+            with pytest.raises(ValueError):
+                sms_consent.is_allowed(open_church.id, "573-555-4085", junk)
 
 
 class TestTheNumberReader:
@@ -700,17 +933,37 @@ class TestTheSettingsRow:
         assert "/text-updates/" in page
         assert "/messaging-terms/" in page
 
-    def test_the_row_shows_whether_anybody_has_signed_up(
+    def test_the_row_counts_each_programme_separately(
             self, staff, open_church, db, client):
+        """One total would hide the case that matters: plenty on reminders
+        and nobody on invitations means the promotional box is not being
+        ticked, which is worth knowing before a campaign goes out against a
+        list that does not exist."""
         before = staff.get("/settings/?open=text-messages",
                            headers=H).data.decode()
         assert SMS_SETTINGS_NONE in before
 
-        post(client)
+        post(client, wants_promotional=None)
         after = staff.get("/settings/?open=text-messages",
                           headers=H).data.decode()
 
-        assert "1 live, 0 opted out." in after
+        assert "0 signed up for invitations" in after
+        assert "1 for reminders" in after
+
+    def test_the_row_flags_people_on_the_retired_consent(
+            self, staff, open_church, db):
+        """They get nothing until they sign up again, so staff need to know
+        how many need asking."""
+        db.session.add(SmsConsent(
+            church_id=open_church.id, phone_e164="+15735559000",
+            program=PROGRAM_LEGACY_BUNDLED,
+            disclosure_version="2026-12-09.1", disclosure_text="bundled"))
+        db.session.commit()
+
+        page = staff.get("/settings/?open=text-messages",
+                         headers=H).data.decode()
+
+        assert "old single checkbox" in page
 
     def test_a_member_cannot_change_it(self, member):
         response = member.post("/settings/text-messages/", headers=H, data={

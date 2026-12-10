@@ -5019,9 +5019,12 @@ ACCOUNT = {
 
 SMS_OPTIN = {
     "title": "Text updates from {church}",
+    # Neutral on purpose. This line used to list the blended programme,
+    # which at the top of a page whose whole point is two separate choices
+    # reads as one programme described twice. The two fieldsets below say
+    # what each one is; this line only says there are two.
     "subtitle": (
-        "Service and event reminders, ministry updates, groups and serving, "
-        "and a note after your first visit."
+        "Two kinds of text message, and you choose each one separately."
     ),
 
     "name_heading": "Your name",
@@ -5034,26 +5037,61 @@ SMS_OPTIN = {
     "phone_label": "Mobile number",
     "phone_hint": "A US mobile number. Texts cannot reach a landline.",
 
-    # The standalone consent. About text messages and nothing else: no terms,
-    # no privacy policy, no giving, no event registration. Ships unchecked.
-    "consent_heading": "Text messages",
-    "consent_label": (
-        "Yes, text me. I agree to receive marketing and informational text "
+    # Two consents, not one.
+    #
+    # Twilio denied the toll free number on 2026-12-10 for "a single consent
+    # mechanism to cover multiple messaging use cases". These two labels are
+    # the fix, and the rule that governs them is simple: neither may mention
+    # the other's message type. The promotional label must not say
+    # "reminders" and the informational label must not say "invitations",
+    # because a reviewer reads each label on its own and a label describing
+    # both is the bundling that was refused.
+    #
+    # Each gets its own one-line "what this is", so somebody ticking one box
+    # knows what they will actually receive. The four shared disclosures
+    # below apply to both and are shown once, which is allowed: they are
+    # terms of delivery, not the consent itself.
+    "consent_heading": "Choose what you want",
+    "consent_intro": (
+        "Two separate choices. Take one, both, or neither."
+    ),
+
+    "promo_legend": "Invitations and promotions",
+    "promo_label": (
+        "Yes, send me invitations. I agree to receive marketing and "
+        "promotional text messages from {church} at the mobile number I "
+        "entered above."
+    ),
+    "promo_says": (
+        "Invitations to services and events, ministry and serving "
+        "opportunities, and giving campaigns."
+    ),
+
+    "info_legend": "Reminders and replies",
+    "info_label": (
+        "Yes, send me reminders. I agree to receive informational text "
         "messages from {church} at the mobile number I entered above."
     ),
+    "info_says": (
+        "Reminders for things you signed up for, schedule changes for your "
+        "group or serving team, and a reply after you get in touch."
+    ),
+
+    # Shared delivery terms. Not the consent, so showing them once under
+    # both boxes is fine and keeps each label about one message type.
     "disclosure_frequency": (
         "Message frequency varies, and is usually no more than a few "
         "messages a month."
     ),
     "disclosure_rates": "Message and data rates may apply.",
     "disclosure_stop": (
-        "Reply STOP to any message to opt out, and you will get one "
+        "Reply STOP to any message to opt out of both, and you will get one "
         "confirmation and then nothing further. Reply HELP for help."
     ),
     "disclosure_optional": (
-        "This is optional. You can attend, serve, give, and register for "
-        "events without agreeing to text messages, and you can submit this "
-        "form without checking the box."
+        "Both are optional. You can attend, serve, give, and register for "
+        "events without agreeing to any text messages, and you can submit "
+        "this form with neither box checked."
     ),
 
     "care_heading": "Questions about text messages",
@@ -5067,8 +5105,8 @@ SMS_OPTIN = {
     "submit": "Sign me up",
 
     "optional_note": (
-        "Not ready for texts? Leave the box unchecked and {church} will keep "
-        "you on email only."
+        "Not ready for texts? Leave both boxes unchecked and {church} will "
+        "keep you on email only."
     ),
 
     # What a submission can be turned away for. Each one names the fix,
@@ -5076,8 +5114,8 @@ SMS_OPTIN = {
     # abandons.
     "need_name": "Please give your first and last name.",
     "need_something": (
-        "Please give an email address, or a mobile number with the text "
-        "message box checked."
+        "Please give an email address, or a mobile number with at least one "
+        "text message box checked."
     ),
     "bad_email": "That email address does not look right.",
     "bad_phone": (
@@ -5085,12 +5123,12 @@ SMS_OPTIN = {
         "the area code."
     ),
     "phone_without_consent": (
-        "To be texted, check the text message box as well. Without it, your "
-        "number is only kept so {church} can reach you."
+        "To be texted, check one of the text message boxes as well. Without "
+        "one, your number is only kept so {church} can reach you."
     ),
     "already": (
-        "That number is already signed up for texts from {church}. Nothing "
-        "to do."
+        "That number is already signed up for everything you picked. "
+        "Nothing to do."
     ),
     "too_fast": "That one is already on its way. Give it a moment.",
     "not_ready": (
@@ -5099,9 +5137,14 @@ SMS_OPTIN = {
     ),
 
     "sent_heading": "You are signed up",
+    # Names back what they actually chose, rather than "you are signed up
+    # for texts". Somebody who took reminders and declined invitations has
+    # to be able to see that it landed that way.
+    "sent_promo": "Invitations and promotions.",
+    "sent_info": "Reminders and replies.",
     "sent_texts": (
-        "You will start getting text messages from {church}. Reply STOP to "
-        "any of them to opt out, or HELP for help."
+        "You will start getting these text messages from {church}. Reply "
+        "STOP to any of them to opt out, or HELP for help."
     ),
     "sent_email_only": (
         "Thank you. {church} has your details. You did not sign up for text "
@@ -5122,21 +5165,36 @@ SMS_OPTIN = {
 MESSAGING_TERMS = {
     "title": "{church} text message terms",
 
-    "programme_heading": "What this is",
+    # Two programmes, described separately and in the same order as the
+    # two checkboxes on the opt-in page. A reviewer reads this page against
+    # that one, and a terms page describing a single blended programme
+    # would contradict the split consent the form now takes.
+    "programme_heading": "Two separate programmes",
     "programme": (
-        "{church} sends marketing and informational text messages to people "
-        "who have agreed to receive them. Messages may include service and "
-        "event reminders, ministry updates, group and serving information, "
-        "and follow-up after a visit."
+        "{church} runs two text message programmes. They are separate: you "
+        "can join one, both, or neither, and leaving one does not leave the "
+        "other."
+    ),
+    "promo_heading": "Invitations and promotions",
+    "promo_body": (
+        "Marketing and promotional messages: invitations to services and "
+        "events, ministry and serving opportunities, and giving campaigns."
+    ),
+    "info_heading": "Reminders and replies",
+    "info_body": (
+        "Informational messages: reminders for things you signed up for, "
+        "schedule changes for your group or serving team, and a reply after "
+        "you get in touch."
     ),
 
     "optin_heading": "How you join",
     "optin": (
-        "You join by checking the text message box on the sign-up page and "
-        "entering your mobile number, or by texting a keyword to the "
-        "church's number. {church} does not add a number from a phone call, "
-        "from a bought list, or because the number was given for another "
-        "reason."
+        "Each programme has its own checkbox on the sign-up page. You join "
+        "one by checking its box and entering your mobile number, or by "
+        "texting its keyword to the church's number. Checking one box does "
+        "not join the other. {church} does not add a number from a phone "
+        "call, from a bought list, or because the number was given for "
+        "another reason."
     ),
     "optin_optional": (
         "Agreeing to text messages is not a condition of any purchase, gift, "
@@ -5154,7 +5212,8 @@ MESSAGING_TERMS = {
         "Reply STOP to any message to opt out. You will receive one "
         "confirmation message and then no further messages unless you opt "
         "in again. STOPALL, UNSUBSCRIBE, OPTOUT, CANCEL, END, REVOKE and "
-        "QUIT all work the same way."
+        "QUIT all work the same way. Replying STOP leaves both programmes, "
+        "not only the one the message came from."
     ),
     "help": "Reply HELP for help, or use the contact details below.",
 
@@ -5203,6 +5262,12 @@ SMS_SETTINGS = {
         "Until they are filled in, the page refuses sign-ups rather than "
         "collecting consent the church cannot defend at review."
     ),
+    "two_programmes": (
+        "The opt-in page offers two separate choices, invitations and "
+        "reminders, each with its own checkbox. Somebody who took one has "
+        "not agreed to the other, and nothing will send against a consent "
+        "it does not hold."
+    ),
 
     "phone_label": "Contact phone for text message questions",
     "phone_hint": (
@@ -5229,5 +5294,12 @@ SMS_SETTINGS = {
 
     "consents_heading": "Who has agreed",
     "consents_none": "Nobody has signed up for texts yet.",
-    "consents_count": "{n} live, {revoked} opted out.",
+    "consents_count": (
+        "{promo} signed up for invitations, {info} for reminders, "
+        "{revoked} opted out."
+    ),
+    "consents_retired": (
+        "{n} agreed under the old single checkbox, which carriers no longer "
+        "accept. They get nothing until they sign up again."
+    ),
 }

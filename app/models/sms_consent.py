@@ -41,21 +41,51 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.extensions import db
 from app.models.base import TenantScoped, TimestampMixin, UTCDateTime, utcnow
 
-# The programs a church can hold consent for. Separate because Twilio scopes
-# consent to the subject matter described at opt-in: a number that agreed to
-# service reminders has not agreed to a giving campaign, and sending one
-# against the other consent is the violation that gets a number blocked.
+# The programs a church can hold consent for.
 #
-# Journey registered a single program, because its privacy policy describes
-# one: reminders, ministry updates, groups and serving, visit follow-up. The
-# list exists so a second program is a row rather than a migration, and so a
-# future split does not silently reuse the first program's consent.
-PROGRAM_CHURCH = "church_updates"
+# **Two of them, not one, and this is the whole point.** Twilio denied toll
+# free number 18887624203 on 2026-12-10:
+#
+#     "Carrier compliance requires each distinct message type to have its own
+#      separate opt-in, such as dedicated checkboxes, clearly describing the
+#      types of messages users are agreeing to receive."
+#
+# The first build put both kinds behind one checkbox reading "marketing and
+# informational text messages". That is the bundling the notice names. A
+# promotional consent and an informational consent are now separate
+# agreements, separately given, separately revocable, and separately proved.
+#
+# Where the line falls, in a church's terms:
+#
+#   PROMOTIONAL   an invitation. A Christmas Eve service, a serving push, a
+#                 giving campaign, "come to this". Nobody asked for it.
+#   INFORMATIONAL something the person already set in motion. A reminder for
+#                 an event they registered for, a group time change, a reply
+#                 after they filled in a connect card.
+#
+# The test is whether the person asked for the thing the message is about. If
+# they did not, it is promotional, whatever the subject. A "come and serve"
+# text is not informational because serving is wholesome.
+PROGRAM_PROMOTIONAL = "promotional"
+PROGRAM_INFORMATIONAL = "informational"
 
-PROGRAMS = (PROGRAM_CHURCH,)
+# Retired 2026-12-10, never granted again, never deleted.
+#
+# Rows carrying this were taken under a single checkbox covering both kinds,
+# which is precisely what the carrier refused. They are not consent for
+# either new program and nothing here will treat them as such: `is_allowed`
+# is asked about a real program and this is not one. They stay because
+# deleting them would destroy the record of what the church did and when,
+# and because a person who signed up under it deserves to be asked again
+# rather than quietly migrated into a permission they were never shown.
+PROGRAM_LEGACY_BUNDLED = "church_updates"
+
+PROGRAMS = (PROGRAM_PROMOTIONAL, PROGRAM_INFORMATIONAL)
 
 PROGRAM_LABELS = {
-    PROGRAM_CHURCH: "Church updates",
+    PROGRAM_PROMOTIONAL: "Invitations and promotions",
+    PROGRAM_INFORMATIONAL: "Reminders and replies",
+    PROGRAM_LEGACY_BUNDLED: "Bundled consent (retired)",
 }
 
 # Where the agreement happened. Every one of these has to be a place a human
@@ -76,7 +106,7 @@ SOURCE_LABELS = {
 # what somebody is agreeing to. Kept beside the copy it describes, in
 # `app/content.py`, and written onto every row so an audit can tell two
 # wordings apart.
-DISCLOSURE_VERSION = "2026-12-09.1"
+DISCLOSURE_VERSION = "2026-12-10.1"
 
 # What a reply has to say to count as opting out. Carrier-mandated: all of
 # these must work, not just STOP.
@@ -133,9 +163,10 @@ class SmsConsent(TenantScoped, TimestampMixin, db.Model):
     # two can never disagree.
     phone_e164: Mapped[str] = mapped_column(String(16), nullable=False)
 
-    program: Mapped[str] = mapped_column(
-        String(40), nullable=False, default=PROGRAM_CHURCH
-    )
+    # No default on purpose. Two programs now exist and they are not
+    # interchangeable, so a caller that forgets to say which one must
+    # fail rather than land on whichever was listed first.
+    program: Mapped[str] = mapped_column(String(40), nullable=False)
 
     # What they typed, kept so staff can tell two people apart and so a
     # carrier audit has a name against the number.

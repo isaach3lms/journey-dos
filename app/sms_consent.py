@@ -34,7 +34,9 @@ from app.matching import normalize_phone
 from app.models import Person
 from app.models.sms_consent import (
     DISCLOSURE_VERSION,
-    PROGRAM_CHURCH,
+    PROGRAM_INFORMATIONAL,
+    PROGRAM_PROMOTIONAL,
+    PROGRAMS,
     REVOKE_REPLY,
     SOURCE_WEB_FORM,
     STOP_WORDS,
@@ -61,32 +63,45 @@ class OptInRefused(Exception):
 
 @dataclass(frozen=True)
 class OptInResult:
-    """What happened, in the two shapes the page has to report.
+    """What happened. Nought, one or two agreements.
 
-    `consent` is None when somebody submitted without checking the box. That
-    is a success, not a failure: it is what makes the box provably optional,
-    which is the thing Twilio rejected the last submission for.
+    A list rather than a single consent, because the two checkboxes are
+    independent: somebody can take reminders and decline invitations, or the
+    reverse, or neither. An empty list is a success. It is what makes both
+    boxes provably optional, which is the property the first two rejections
+    turned on.
     """
 
     person: Person | None
-    consent: SmsConsent | None
+    consents: list[SmsConsent]
 
     @property
     def took_texts(self) -> bool:
-        return self.consent is not None
+        return bool(self.consents)
+
+    @property
+    def programs(self) -> list[str]:
+        return [c.program for c in self.consents]
 
 
-def disclosure_text(church_name: str) -> str:
-    """Exactly what the page shows, as one block, for the stored record.
+def disclosure_text(church_name: str, program: str) -> str:
+    """Exactly what the page shows for one programme, for the stored record.
+
+    Per programme, not one block for the page. The two checkboxes are two
+    agreements and an audit asks about one of them: a record that quoted
+    both labels would prove the person was shown a bundled consent, which is
+    the thing the carrier refused.
 
     Built from the same strings the template renders rather than written out
     again here. Two copies of a legal disclosure is how the page and the
     evidence end up disagreeing, and the evidence is the one nobody looks at
     until it matters.
     """
+    block = PROGRAM_COPY[program]
     return "\n".join(
         (
-            SMS_OPTIN["consent_label"].format(church=church_name),
+            SMS_OPTIN[block["label"]].format(church=church_name),
+            SMS_OPTIN[block["says"]],
             SMS_OPTIN["disclosure_frequency"],
             SMS_OPTIN["disclosure_rates"],
             SMS_OPTIN["disclosure_stop"],
@@ -95,10 +110,32 @@ def disclosure_text(church_name: str) -> str:
     )
 
 
+# Which copy belongs to which programme, and which form field turns it on.
+# One table rather than three parallel `if promotional` branches, so a third
+# programme cannot be added to the form and forgotten in the record.
+PROGRAM_COPY = {
+    PROGRAM_PROMOTIONAL: {
+        "field": "wants_promotional",
+        "label": "promo_label",
+        "says": "promo_says",
+    },
+    PROGRAM_INFORMATIONAL: {
+        "field": "wants_informational",
+        "label": "info_label",
+        "says": "info_says",
+    },
+}
+
+
 def live_consent(
-    church_id: int, phone: str, program: str = PROGRAM_CHURCH
+    church_id: int, phone: str, program: str
 ) -> SmsConsent | None:
-    """The current agreement for this number, or None."""
+    """The current agreement for this number and this programme, or None.
+
+    `program` is required rather than defaulted. Two programmes exist and
+    they are not interchangeable, so a caller that does not say which one
+    has not asked a meaningful question.
+    """
     e164 = to_e164(phone)
     if not e164:
         return None
@@ -115,14 +152,22 @@ def live_consent(
 
 
 def is_allowed(
-    church_id: int, phone: str, program: str = PROGRAM_CHURCH
+    church_id: int, phone: str, program: str
 ) -> bool:
     """Whether this church may text this number about this programme.
 
-    The only question the sender should ever ask. Called before every send,
-    including a send to a number a staff member just typed, because the
-    roster holding a phone number is not permission to text it.
+    The only question the sender should ever ask, and it is asked per
+    programme. A number that agreed to reminders has not agreed to an
+    invitation, and sending one against the other consent is the violation
+    that gets a number blocked.
+
+    Called before every send, including a send to a number a staff member
+    just typed, because the roster holding a phone number is not permission
+    to text it. A retired bundled consent is not one of `PROGRAMS`, so it
+    can never answer yes here.
     """
+    if program not in PROGRAMS:
+        raise ValueError(f"not a programme consent can be held for: {program}")
     return live_consent(church_id, phone, program) is not None
 
 
@@ -133,24 +178,35 @@ def submit(
     last_name: str = "",
     email: str = "",
     phone: str = "",
-    wants_texts: bool = False,
+    wants_promotional: bool = False,
+    wants_informational: bool = False,
     ip: str | None = None,
     user_agent: str | None = None,
     source: str = SOURCE_WEB_FORM,
-    program: str = PROGRAM_CHURCH,
 ) -> OptInResult:
     """Record a sign-up from the public opt-in form.
 
-    Writes a consent row only when `wants_texts` is true and the number is
-    sendable. Everything else is a refusal with a reason the page can show.
+    Writes one consent row per box ticked, so nought, one or two. Two
+    checkboxes rather than one because Twilio denied the toll free number on
+    2026-12-10 for using "a single consent mechanism to cover multiple
+    messaging use cases": each distinct message type needs its own opt-in,
+    its own description, and its own record.
+
+    The two are genuinely independent. Taking reminders and declining
+    invitations has to work, and so does the reverse, because a person who
+    is offered both and can only have both has not been offered a choice.
 
     Does not commit. The caller commits, so that telling staff and writing
-    the row either both happen or neither does.
+    the rows either both happen or neither does.
     """
     first_name = (first_name or "").strip()[:MAX_NAME]
     last_name = (last_name or "").strip()[:MAX_NAME]
     email = (email or "").strip().lower()[:MAX_EMAIL]
     raw_phone = (phone or "").strip()
+
+    wanted = [p for p in PROGRAMS
+              if (wants_promotional if p == PROGRAM_PROMOTIONAL
+                  else wants_informational)]
 
     if not first_name or not last_name:
         raise OptInRefused("need_name")
@@ -162,41 +218,52 @@ def submit(
     if raw_phone and not e164:
         raise OptInRefused("bad_phone")
 
-    if wants_texts and not e164:
-        # Checking the box without a number is the one combination that must
+    if wanted and not e164:
+        # Ticking a box without a number is the one combination that must
         # not be quietly accepted: it looks like consent and cannot be acted
         # on, so the row would assert permission for nothing.
         raise OptInRefused("bad_phone")
 
-    if not email and not (e164 and wants_texts):
+    if not email and not (e164 and wanted):
         raise OptInRefused("need_something")
 
-    if not wants_texts:
-        # A submission with no consent. Still a success, and still linked to
-        # a roster record if one matches, so staff see the person without the
-        # church gaining a permission nobody granted.
-        return OptInResult(person=_match(church.id, email, e164), consent=None)
+    person = _match(church.id, email, e164)
 
-    if live_consent(church.id, e164, program) is not None:
+    if not wanted:
+        # A submission with neither box. Still a success, and still linked
+        # to a roster record if one matches, so staff see the person without
+        # the church gaining a permission nobody granted.
+        return OptInResult(person=person, consents=[])
+
+    # Checked per programme. Somebody already taking reminders who comes
+    # back for invitations has to get the second one, so a blanket "this
+    # number is already signed up" would turn away a real new agreement.
+    fresh = [p for p in wanted if live_consent(church.id, e164, p) is None]
+    if not fresh:
         raise OptInRefused("already")
 
-    person = _match(church.id, email, e164)
-    consent = SmsConsent(
-        church_id=church.id,
-        person_id=person.id if person else None,
-        phone_e164=e164,
-        program=program,
-        first_name=first_name,
-        last_name=last_name,
-        email=email or None,
-        source=source,
-        ip=(ip or "")[:45] or None,
-        user_agent=(user_agent or "")[:255] or None,
-        disclosure_version=DISCLOSURE_VERSION,
-        disclosure_text=disclosure_text(church.name),
-    )
-    db.session.add(consent)
-    return OptInResult(person=person, consent=consent)
+    consents = []
+    for program in fresh:
+        consent = SmsConsent(
+            church_id=church.id,
+            person_id=person.id if person else None,
+            phone_e164=e164,
+            program=program,
+            first_name=first_name,
+            last_name=last_name,
+            email=email or None,
+            source=source,
+            ip=(ip or "")[:45] or None,
+            user_agent=(user_agent or "")[:255] or None,
+            disclosure_version=DISCLOSURE_VERSION,
+            # The words for this programme alone. A record quoting both
+            # labels would prove the person was shown a bundled consent,
+            # which is the thing the carrier refused.
+            disclosure_text=disclosure_text(church.name, program),
+        )
+        db.session.add(consent)
+        consents.append(consent)
+    return OptInResult(person=person, consents=consents)
 
 
 def _match(church_id: int, email: str, e164: str) -> Person | None:

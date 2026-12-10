@@ -607,16 +607,18 @@
 
       <form method="post" action="{{ url_for('settings.save_sms_contact') }}">
         {{ csrf_field() }}
-        <label class="flabel" for="sms-phone">{{ sms.phone_label }}</label>
-        <input class="input" id="sms-phone" name="sms_phone" type="tel"
-               inputmode="tel" value="{{ church.sms_support_phone or '' }}">
-        <p class="muted small">{{ sms.phone_hint }}</p>
-
+        {# Email first, because it is the one most churches actually have
+           staffed for this and either one alone opens the page. #}
         <label class="flabel" for="sms-email">{{ sms.email_label }}</label>
         <input class="input" id="sms-email" name="sms_email" type="email"
                inputmode="email" spellcheck="false" autocapitalize="off"
                value="{{ church.sms_support_email or '' }}">
         <p class="muted small">{{ sms.email_hint }}</p>
+
+        <label class="flabel" for="sms-phone">{{ sms.phone_label }}</label>
+        <input class="input" id="sms-phone" name="sms_phone" type="tel"
+               inputmode="tel" value="{{ church.sms_support_phone or '' }}">
+        <p class="muted small">{{ sms.phone_hint }}</p>
 
         <button class="btn" type="submit">{{ sms.save }}</button>
       </form>

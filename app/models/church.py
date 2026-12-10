@@ -283,11 +283,32 @@ class Church(TimestampMixin, db.Model):
         a rejection notice costs a week. Settings warns on this, and the
         page itself says plainly that it is not open yet rather than
         collecting consent it cannot defend.
+
+        **One contact is enough, not both.** This demanded a phone and an
+        email until 2026-12-10, which was my invention rather than a carrier
+        rule: what they require is a way to reach a person about the
+        messaging programme, and an email address is one. A church with no
+        staffed phone line was locked out of its own opt-in page by a rule
+        nobody imposed on it.
         """
-        return bool(
-            (self.sms_support_phone or "").strip()
-            and (self.sms_support_email or "").strip()
-        )
+        return bool(self.sms_support_contacts)
+
+    @property
+    def sms_support_contacts(self) -> list[str]:
+        """The contact details to print, in the order they should appear.
+
+        A list rather than two fields joined in a template, because the
+        template was writing "Contact The Journey Church at  or ." when both
+        were blank and "at  or office@..." when only one was. Connectors
+        belong to the number of things being joined, which only the data
+        knows.
+        """
+        return [
+            value for value in (
+                (self.sms_support_email or "").strip(),
+                (self.sms_support_phone or "").strip(),
+            ) if value
+        ]
 
     # The Android app, if this church has one on Google Play.
     #

@@ -41,9 +41,9 @@
   <p>{{ content.sharing }}</p>
 
   <h2 class="policyh">{{ content.contact_heading }}</h2>
-  <p>{{ content.contact.format(church=church.name,
-                               phone=church.sms_support_phone or '',
-                               email=church.sms_support_email or '') }}</p>
+  <p>{{ content.contact.format(
+         church=church.name,
+         contacts=' or '.join(church.sms_support_contacts)) }}</p>
 
   <p class="footnote">
     <a href="{{ url_for('public.sms_optin') }}">{{ content.optin_link }}</a>

@@ -343,6 +343,34 @@ class TestWhatTheReviewerChecks:
         assert "(573) 555-0190" in page
         assert "office@journeychurchsemo.com" in page
 
+    def test_the_contact_line_never_prints_a_dangling_connector(
+            self, client, db):
+        """It read "Contact The Journey Church at  or ." on the live page.
+
+        The line joined two fields with "or" in the template, so the
+        connectors printed whether or not there was anything to connect.
+        A public page telling a congregant to make contact "at or" is worse
+        than one with no contact line, and a reviewer reads it as an
+        unfinished page.
+        """
+        church = journey(db)
+        church.sms_support_email = "info@thejourneychurchsemo.com"
+        church.sms_support_phone = ""
+        db.session.commit()
+
+        for url in ("/text-updates/", "/messaging-terms/"):
+            page = client.get(url, headers=H).data.decode()
+            assert "at info@thejourneychurchsemo.com." in page, url
+            assert " or ." not in page, url
+            assert "at  or" not in page, url
+
+    def test_the_contact_line_joins_two_when_there_are_two(
+            self, client, open_church):
+        page = client.get("/text-updates/", headers=H).data.decode()
+
+        assert ("at office@journeychurchsemo.com or (573) 555-0190."
+                in page)
+
     def test_both_documents_are_reachable_from_the_page(
             self, client, open_church):
         """Linked, separately, and both must actually render."""
@@ -634,13 +662,24 @@ class TestAChurchThatHasNotFinishedSettingUp:
         assert "has not finished setting up text messages" in page
         assert consents(db) == []
 
-    def test_one_field_is_not_enough(self, client, db):
+    def test_an_email_alone_opens_it(self, client, db):
+        """One contact is enough. Requiring both a phone and an email was
+        my invention rather than a carrier rule, and it locked a church
+        with no staffed phone line out of its own opt-in page."""
+        church = journey(db)
+        church.sms_support_email = "info@thejourneychurchsemo.com"
+        db.session.commit()
+
+        assert church.sms_optin_ready is True
+        assert post(client).status_code == 200
+        assert len(consents(db)) == 2
+
+    def test_a_phone_alone_opens_it(self, client, db):
         church = journey(db)
         church.sms_support_phone = "(573) 555-0190"
         db.session.commit()
 
-        assert church.sms_optin_ready is False
-        assert consents(db) == []
+        assert church.sms_optin_ready is True
 
 
 class TestOptingOut:
@@ -932,9 +971,17 @@ class TestTheSettingsRow:
         assert church.sms_support_email == "office@journeychurchsemo.com"
         assert church.sms_optin_ready is True
 
-    def test_saving_one_field_says_the_page_is_still_closed(self, staff, db):
+    def test_saving_only_an_email_opens_the_page(self, staff, db):
         page = staff.post("/settings/text-messages/", headers=H, data={
-            "sms_phone": "(573) 555-0190", "sms_email": "",
+            "sms_phone": "", "sms_email": "info@thejourneychurchsemo.com",
+        }, follow_redirects=True).data.decode()
+
+        assert "stays closed" not in page
+        assert journey(db).sms_optin_ready is True
+
+    def test_saving_neither_says_the_page_is_still_closed(self, staff, db):
+        page = staff.post("/settings/text-messages/", headers=H, data={
+            "sms_phone": "", "sms_email": "",
         }, follow_redirects=True).data.decode()
 
         assert "stays closed" in page

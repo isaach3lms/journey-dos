@@ -5094,7 +5094,11 @@ SMS_OPTIN = {
     ),
 
     "care_heading": "Questions about text messages",
-    "care_body": "Contact {church} at {phone} or {email}.",
+    # Takes the contacts already joined, rather than two fields and the
+    # connectors between them. The old version read "Contact The Journey
+    # Church at  or ." when the church had filled in neither, and left a
+    # dangling "or" when it had filled in one.
+    "care_body": "Contact {church} at {contacts}.",
 
     # Links, not consent. Deliberately below the checkbox and deliberately
     # not part of its label.
@@ -5134,6 +5138,8 @@ SMS_OPTIN = {
         "{church} has not finished setting up text messages yet. Please "
         "check back, or get in touch through the help page."
     ),
+    # Joins however many contacts there are. Two is "a or b"; one is itself.
+    "care_join": " or ",
 
     "sent_heading": "You are signed up",
     # Names back what they actually chose, rather than "you are signed up
@@ -5232,7 +5238,7 @@ MESSAGING_TERMS = {
     ),
 
     "contact_heading": "Contact",
-    "contact": "Contact {church} at {phone} or {email}.",
+    "contact": "Contact {church} at {contacts}.",
 
     "privacy_link": "Privacy policy",
     "optin_link": "Sign up for text messages",
@@ -5251,15 +5257,16 @@ MESSAGING_TERMS = {
 SMS_SETTINGS = {
     "heading": "Text messages",
     "sub_on": "Opt-in page open at {path}",
-    "sub_off": "Needs a contact phone and address before it can open",
+    "sub_off": "Needs a contact email or phone before it can open",
     "pill_on": "Open",
     "pill_off": "Not open",
 
     "intro": (
         "Carriers require a way to reach a person at the church about text "
-        "messages, and both of these appear on the public opt-in page. "
-        "Until they are filled in, the page refuses sign-ups rather than "
-        "collecting consent the church cannot defend at review."
+        "messages, and whatever is filled in here appears on the public "
+        "opt-in page. Until at least one is filled in, the page refuses "
+        "sign-ups rather than collecting consent the church cannot defend "
+        "at review."
     ),
     "two_programmes": (
         "The opt-in page offers two separate choices, promotional and "
@@ -5269,19 +5276,23 @@ SMS_SETTINGS = {
         "and nothing will send against a consent it does not hold."
     ),
 
+    "email_label": "Contact email for text message questions",
+    "email_hint": (
+        "Shown on the opt-in page and in the messaging terms. This or a "
+        "phone number is enough to open the page, and an email alone is "
+        "fine."
+    ),
     "phone_label": "Contact phone for text message questions",
     "phone_hint": (
-        "The number somebody can call about texts. Shown on the opt-in page "
-        "and in the messaging terms."
+        "Optional. Add it only if somebody actually answers that line about "
+        "text messages."
     ),
-    "email_label": "Contact email for text message questions",
-    "email_hint": "Shown in the same two places.",
 
     "save": "Save",
     "saved": "Saved. The opt-in page is open.",
     "incomplete": (
-        "Saved, but the opt-in page stays closed until both a phone and an "
-        "email are filled in."
+        "Saved, but the opt-in page stays closed until a contact email or "
+        "phone number is filled in."
     ),
 
     "optin_link": "Open the opt-in page",

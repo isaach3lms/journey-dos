@@ -144,9 +144,9 @@
     </form>
 
     <h2 class="policyh">{{ content.care_heading }}</h2>
-    <p>{{ content.care_body.format(church=church.name,
-                                   phone=church.sms_support_phone or '',
-                                   email=church.sms_support_email or '') }}</p>
+    <p>{{ content.care_body.format(
+           church=church.name,
+           contacts=content.care_join.join(church.sms_support_contacts)) }}</p>
 
     {# Links, below the form and outside the consent fieldset. #}
     <p class="footnote">

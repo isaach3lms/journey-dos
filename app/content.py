@@ -2093,6 +2093,42 @@ RESOURCES = {
     "minutes": "{count} min",
     "no_passage": "No passage set",
     "close": "Close",
+    # Deleting a resource. The copy carries the rule, because the rule is
+    # the whole feature: a resource nobody has read is somebody's draft, and
+    # a resource somebody has read is their record of reading it.
+    "delete_heading": "Delete this permanently",
+    "delete_explain": (
+        "Everything in it goes: every session, the artwork, and the filters. "
+        "There is no undo and no copy anywhere else. Archiving hides it "
+        "instead and can be undone at any time."
+    ),
+    "delete_confirm_label": "Type the title to confirm",
+    "delete_button": "Delete permanently",
+    "deleted": "Deleted {title}. It is gone for good.",
+    "delete_wrong_title": (
+        "That is not the title, so nothing was deleted. Type it exactly as "
+        "it appears above."
+    ),
+    # Shown instead of the button, so the reason is on the page rather than
+    # discovered by pressing something that then refuses.
+    "delete_blocked_one": (
+        "One person has read part of this, so it cannot be deleted. Their "
+        "record of what they read lives here and nowhere else. Archive it "
+        "instead: that hides it from members and keeps the record."
+    ),
+    "delete_blocked": (
+        "{count} people have read part of this, so it cannot be deleted. "
+        "Their record of what they read lives here and nowhere else. "
+        "Archive it instead: that hides it from members and keeps the "
+        "record."
+    ),
+    "delete_has_readers": (
+        "{count} people have read part of this, so it was not deleted. "
+        "Archive it instead."
+    ),
+    "delete_logged": "Deleted the resource {title}",
+    "delete_detail": "{kind}, {sessions} sessions, nobody had read it",
+
     "archived_heading": "Archived",
     "archived_hint": "Hidden from members and from the list above. Restore brings one back as a draft.",
     "restore": "Restore",

@@ -240,6 +240,16 @@
             {{ csrf_field() }}
             <button class="btn ghostbtn tiny" type="submit">{{ content.restore }}</button>
           </form>
+          {# A link to the delete control rather than the control itself.
+             This is where old resources actually pile up, so the way out
+             belongs here, but the typed confirmation and the readers rule
+             live on one page and duplicating them is how the two drift. #}
+          {% if not started.get(resource.id) %}
+            <a class="btn ghostbtn tiny danger"
+               href="{{ url_for('resources.edit', resource_id=resource.id) }}#delete">
+              {{ content.delete_button }}
+            </a>
+          {% endif %}
         </li>
       {% endfor %}
     </ul>

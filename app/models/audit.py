@@ -71,6 +71,10 @@ PERSON_DELETED = "person_deleted"
 # one action here that can turn into a spreadsheet in an inbox. The entry
 # carries how many rows left and under which filter.
 ROSTER_EXPORTED = "roster_exported"
+# A resource and everything in it, gone. Only ever allowed when nobody has
+# read any of it, so it destroys a staff member's work rather than a
+# member's record, but there is no undo and no copy anywhere else.
+RESOURCE_DELETED = "resource_deleted"
 
 ACTIONS = (
     SIGN_IN,
@@ -95,6 +99,7 @@ ACTIONS = (
     CHURCH_EMAIL_SENT,
     PERSON_DELETED,
     ROSTER_EXPORTED,
+    RESOURCE_DELETED,
 )
 
 ACTION_LABELS = {
@@ -120,6 +125,7 @@ ACTION_LABELS = {
     CHECKIN_SESSION_DELETED: "Kids session deleted",
     CHURCH_EMAIL_SENT: "Church email sent",
     ROSTER_EXPORTED: "Roster exported to a file",
+    RESOURCE_DELETED: "Resource deleted",
 }
 
 # How long entries are kept. Long enough to answer a question about last

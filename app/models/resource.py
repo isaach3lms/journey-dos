@@ -430,6 +430,21 @@ class SessionCompletion(TenantScoped, TimestampMixin, db.Model):
         )
 
     @classmethod
+    def count_for_resource(cls, church_id: int, resource_id: int) -> int:
+        """How many people have read at least one session of this one.
+
+        The number that decides whether it can be deleted. Its own query
+        rather than a lookup in `started_counts`, because the delete route
+        asks about one resource and must not be able to read a stale or
+        partial map: a zero that came from the wrong place deletes work
+        somebody did.
+        """
+        return db.session.scalar(
+            db.select(func.count(func.distinct(cls.person_id)))
+            .where(cls.church_id == church_id, cls.resource_id == resource_id)
+        ) or 0
+
+    @classmethod
     def started_counts(cls, church_id: int) -> dict[int, int]:
         """How many distinct people have completed at least one session.
 

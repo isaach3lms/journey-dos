@@ -70,6 +70,40 @@
           <button class="btn ghostbtn tiny" type="submit">{{ content.restore }}</button>
         </form>
       {% endif %}
+
+      {# Deleting, under the archive button because that is the choice being
+         made: hide it, or end it.
+
+         Folded away rather than sitting open, because every other control
+         on this page is reversible and this one is not. The rule is printed
+         either way: when somebody has read it, the reason appears in place
+         of the button, so nobody presses a thing that then refuses and
+         leaves them guessing. #}
+      <details class="dangerzone" id="delete">
+        <summary>{{ content.delete_heading }}</summary>
+        {% if started %}
+          <p class="muted small">
+            {% if started == 1 %}{{ content.delete_blocked_one }}
+            {% else %}{{ content.delete_blocked.format(count=started) }}{% endif %}
+          </p>
+        {% else %}
+          <p class="muted small">{{ content.delete_explain }}</p>
+          <form method="post"
+                action="{{ url_for('resources.delete', resource_id=resource.id) }}">
+            {{ csrf_field() }}
+            <label class="flabel" for="confirm-title">
+              {{ content.delete_confirm_label }}
+            </label>
+            {# No placeholder holding the title: a field you can copy from
+               confirms that you can read, not that you meant it. #}
+            <input class="input" id="confirm-title" name="confirm_title"
+                   type="text" autocomplete="off" required>
+            <button class="btn dangerbtn" type="submit">
+              {{ content.delete_button }}
+            </button>
+          </form>
+        {% endif %}
+      </details>
     </div>
   </section>
 

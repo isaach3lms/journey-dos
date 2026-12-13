@@ -1705,6 +1705,28 @@ ul.policy span{color:var(--muted)}
 .rowverbs form.inline{margin-top:0}
 .btn.ghostbtn.danger{color:var(--flag);border-color:var(--flag-bg)}
 
+/* Deleting a resource. Folded away because every other control on that page
+   is reversible and this one is not, and the summary reads as a heading
+   rather than a button so nobody opens it by reflex.
+
+   The button is solid rather than ghosted, unlike `archive` above it. The
+   two sit a few pixels apart and do very different things, so they should
+   not look like siblings. */
+.dangerzone{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.dangerzone>summary{
+  cursor:pointer;font-family:var(--font-head);font-size:13px;
+  color:var(--flag);list-style:none;
+}
+.dangerzone>summary::-webkit-details-marker{display:none}
+.dangerzone>summary::before{content:"\25B8 ";font-size:11px}
+.dangerzone[open]>summary::before{content:"\25BE "}
+.dangerzone .input{max-width:320px}
+.btn.dangerbtn{
+  background:var(--flag);color:var(--white);border:1px solid var(--flag);
+  margin-top:8px;
+}
+.btn.dangerbtn:hover{filter:brightness(.94)}
+
 /* A line pinned to the clock, and a pin the lines above it have run past. */
 .pinmark{
   display:block;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;

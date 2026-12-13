@@ -22,6 +22,7 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
+from app.audit import record as audit_record
 from app.content import RESOURCES
 from app.extensions import db
 from app.files import RefusedFile, check_image
@@ -378,6 +379,75 @@ def archive(resource_id: int):
     db.session.commit()
 
     flash(RESOURCES["archived"].format(title=resource.title), "notice")
+    return redirect(url_for("resources.index"))
+
+
+@bp.post("/<int:resource_id>/delete/")
+@login_required
+@min_role("leader")
+def delete(resource_id: int):
+    """Delete a resource and everything in it. No undo.
+
+    **One rule decides this: has anybody read it.**
+
+    `archive` next door says it plainly, and it was right: a resource people
+    worked through holds the record of what they read, and the DOS keeps no
+    other copy. Deleting that would quietly rewrite somebody's discipleship
+    history to say it never happened.
+
+    So nothing with a single completion against it can be deleted here, and
+    the page offers archive instead. What this is for is the other kind: the
+    three half-built drafts from a planning afternoon, the duplicate created
+    by a double click, the plan for a series that never ran. Nobody read
+    those and keeping them forever only makes the real ones harder to find.
+
+    The typed title is not ceremony. Archive is one click and reversible,
+    this is one click and final, and they sit next to each other on the same
+    page.
+    """
+    from app.models.audit import RESOURCE_DELETED
+
+    resource = Resource.get_for_church(g.church.id, resource_id)
+    if resource is None:
+        abort(404)
+
+    readers = SessionCompletion.count_for_resource(g.church.id, resource.id)
+    if readers:
+        # Checked here and not only in the template. The button is hidden
+        # when somebody has read it, but a hidden button is not a rule: this
+        # is a POST, and the count can change between the page rendering and
+        # the form arriving.
+        flash(RESOURCES["delete_has_readers"].format(count=readers), "error")
+        return redirect(url_for("resources.edit", resource_id=resource.id))
+
+    typed = (request.form.get("confirm_title") or "").strip()
+    if typed.casefold() != resource.title.strip().casefold():
+        flash(RESOURCES["delete_wrong_title"], "error")
+        return redirect(url_for("resources.edit", resource_id=resource.id))
+
+    # Read before the delete, because afterwards there is nothing to read.
+    title, kind = resource.title, resource.kind_label
+    sessions = len(resource.sessions)
+
+    audit_record(
+        RESOURCE_DELETED,
+        RESOURCES["delete_logged"].format(title=title),
+        actor=current_user,
+        subject_type="resource",
+        subject_id=resource.id,
+        subject_label=title,
+        # What went with it. Nobody can look the resource up afterwards, so
+        # the entry is the only remaining description of what was there.
+        detail=RESOURCES["delete_detail"].format(kind=kind, sessions=sessions),
+    )
+
+    # Sessions and tags go with it through `ondelete="CASCADE"`, and so does
+    # the stored thumbnail. Completions would too, which is exactly why the
+    # guard above exists rather than relying on the cascade being gentle.
+    db.session.delete(resource)
+    db.session.commit()
+
+    flash(RESOURCES["deleted"].format(title=title), "notice")
     return redirect(url_for("resources.index"))
 
 

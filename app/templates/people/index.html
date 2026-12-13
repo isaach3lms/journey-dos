@@ -18,6 +18,17 @@
      title="{{ content.report_hint }}">
     {{ content.report }}{% if active_stage %} &middot; {{ active_stage|capitalize }}{% endif %}
   </a>
+  {# The spreadsheet, beside the printable sheet, because they answer the
+     same question in two places: one for a staff meeting, one for a church
+     administrator who has 200 phone numbers to fix.
+
+     Follows the same filter for the same reason. No `target=_blank`: a
+     download does not navigate, so the roster stays where it was. #}
+  <a class="btn ghostbtn"
+     href="{{ url_for('people.export_csv', stage=active_stage) }}"
+     title="{{ content.export_title }}">
+    {{ content.export }}{% if active_stage %} &middot; {{ active_stage|capitalize }}{% endif %}
+  </a>
 {% endblock %}
 
 {% block content %}

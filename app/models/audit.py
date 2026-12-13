@@ -65,6 +65,12 @@ CHURCH_EMAIL_SENT = "church_email_sent"
 # were ever here. The entry carries their name and what went with them,
 # because it is the only thing that survives them.
 PERSON_DELETED = "person_deleted"
+# The whole roster in one file: every name, email, phone and household,
+# downloaded onto somebody's laptop where the app can no longer reach it.
+# Nothing is changed by it, which is why it is easy to miss, and it is the
+# one action here that can turn into a spreadsheet in an inbox. The entry
+# carries how many rows left and under which filter.
+ROSTER_EXPORTED = "roster_exported"
 
 ACTIONS = (
     SIGN_IN,
@@ -88,6 +94,7 @@ ACTIONS = (
     CHECKIN_SESSION_DELETED,
     CHURCH_EMAIL_SENT,
     PERSON_DELETED,
+    ROSTER_EXPORTED,
 )
 
 ACTION_LABELS = {
@@ -112,6 +119,7 @@ ACTION_LABELS = {
     TAG_REPRINTED: "Name tag reprinted",
     CHECKIN_SESSION_DELETED: "Kids session deleted",
     CHURCH_EMAIL_SENT: "Church email sent",
+    ROSTER_EXPORTED: "Roster exported to a file",
 }
 
 # How long entries are kept. Long enough to answer a question about last

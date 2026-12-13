@@ -283,6 +283,78 @@ def report():
     )
 
 
+@bp.get("/export.csv")
+@login_required
+@min_role("leader")
+def export_csv():
+    """The roster as a spreadsheet.
+
+    Same filter vocabulary as the list screen and the PDF, so the file
+    matches whatever somebody was looking at when they pressed the button.
+    With no filter that is the whole roster, which is what the request asked
+    for and what the button says.
+
+    Archived people are not in it, for the same reason they are not on the
+    screen: archiving is how a church says somebody is no longer on the
+    roster, and an export that quietly includes them would put people back
+    in front of staff who deliberately took them off.
+
+    Logged, unlike the PDF. Nothing is changed by an export, which is why it
+    is easy to overlook, and it is the one action here that turns the whole
+    membership into a file on somebody's laptop where the app can no longer
+    reach it, revoke it, or tell you where it went.
+    """
+    from app.models.audit import ROSTER_EXPORTED
+    from app.roster_export import as_bytes, filename_for
+
+    stage = (request.args.get("stage") or "").strip() or None
+    if stage and stage not in STAGE_BY_CODE and stage not in AGE_FILTERS:
+        abort(404)
+
+    # Kids and youth are filters rather than stages, exactly as on the list.
+    children, group, label = None, None, None
+    if stage == KIDS:
+        group, stage, label = AGE_KID, None, PEOPLE["report_kids"]
+    elif stage == YOUTH:
+        group, stage, label = AGE_YOUTH, None, PEOPLE["report_youth"]
+    elif stage:
+        children = False
+        label = STAGE_BY_CODE[stage].label
+
+    people = db.session.scalars(
+        Person.search(g.church.id, stage=stage, children=children, group=group)
+    ).all()
+    body = as_bytes(people)
+
+    audit_record(
+        ROSTER_EXPORTED,
+        PEOPLE["export_logged"].format(n=len(people)),
+        actor=current_user,
+        subject_type="church",
+        subject_id=g.church.id,
+        subject_label=g.church.name,
+        # Which slice left the building. "Exported 54 people" and "exported
+        # the 9 Visitors" are different events and the log has to tell them
+        # apart a year later.
+        detail=label or PEOPLE["export_all"],
+    )
+    db.session.commit()
+
+    return Response(
+        body,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            # attachment, not inline: a browser rendering a CSV as a wall of
+            # text is nobody's idea of an export, and the point is the file.
+            "Content-Disposition": (
+                f'attachment; filename="{filename_for(g.church.name, label)}"'
+            ),
+            # Every email, phone and address in the church, in one response.
+            "Cache-Control": "no-store, private",
+        },
+    )
+
+
 @bp.get("/<int:person_id>/")
 @login_required
 @min_role("leader")

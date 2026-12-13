@@ -428,14 +428,23 @@ a{{
         problems, staged = [], []
         seen_emails = set()
 
+        # Undo the spreadsheet guard the export writes. Without this, a
+        # phone number exported as "'+1 573 555 4085" comes back in with a
+        # leading apostrophe, so export, edit, re-import quietly corrupts
+        # every field that needed guarding. See app/roster_export.py.
+        from app.roster_export import strip_formula_guard
+
+        def cell(row, key):
+            return strip_formula_guard((row.get(key) or "").strip())
+
         for line, row in enumerate(rows, start=2):
-            first = (row.get("first_name") or "").strip()
-            last = (row.get("last_name") or "").strip()
+            first = cell(row, "first_name")
+            last = cell(row, "last_name")
             if not first or not last:
                 problems.append(f"line {line}: needs both a first and last name")
                 continue
 
-            stage = (row.get("stage") or FIRST_STAGE).strip().lower()
+            stage = (cell(row, "stage") or FIRST_STAGE).lower()
             if stage not in STAGE_CODES:
                 problems.append(
                     f"line {line}: {stage!r} is not a stage. "
@@ -443,7 +452,7 @@ a{{
                 )
                 continue
 
-            email = (row.get("email") or "").strip().lower() or None
+            email = cell(row, "email").lower() or None
             if email:
                 if email in seen_emails:
                     problems.append(f"line {line}: {email} appears twice in this file")
@@ -451,7 +460,7 @@ a{{
                 seen_emails.add(email)
 
             first_seen = None
-            raw_date = (row.get("first_seen_on") or "").strip()
+            raw_date = cell(row, "first_seen_on")
             if raw_date:
                 try:
                     first_seen = _date.fromisoformat(raw_date)
@@ -460,7 +469,7 @@ a{{
                     continue
 
             last_contact = None
-            raw_contact = (row.get("last_contact_on") or "").strip()
+            raw_contact = cell(row, "last_contact_on")
             if raw_contact:
                 try:
                     last_contact = _date.fromisoformat(raw_contact)
@@ -475,9 +484,9 @@ a{{
                     "first_name": first,
                     "last_name": last,
                     "email": email,
-                    "phone": (row.get("phone") or "").strip() or None,
+                    "phone": cell(row, "phone") or None,
                     "stage": stage,
-                    "household": (row.get("household") or "").strip() or None,
+                    "household": cell(row, "household") or None,
                     "first_seen_on": first_seen,
                     "last_contact_on": last_contact,
                 }

@@ -566,6 +566,13 @@ PEOPLE = {
     ),
     "report_all": "Everyone, by stage",
     "report_one": "{label} only",
+    # The CSV export. Named by what it is for rather than what it is: a
+    # church administrator asks for "the roster in a spreadsheet", not for
+    # a comma separated values file.
+    "export": "Export to CSV",
+    "export_title": "Download everybody on this list as a spreadsheet",
+    "export_logged": "Exported {n} people to a spreadsheet",
+    "export_all": "Everybody",
     "report_kids": "Kids",
     "report_youth": "Youth",
 
